@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 /// Where the list of languages lives: the project's release of them.
 const INDEX: &str =
-    "https://github.com/Reixo0/denial-keyboard-languages/releases/download/keyboard-languages/index.json";
+    "https://github.com/Reixo0/larks-keyboard-languages/releases/download/keyboard-languages/index.json";
 /// A file naming another list, for trying packs before they are published.
 const INDEX_OVERRIDE: &str = "larks/keyboard-languages-url";
 const USER_AGENT: &str = "larks-settings/1.0";
