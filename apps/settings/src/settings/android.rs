@@ -339,9 +339,11 @@ impl Settings {
         let unit = android.unit.map(|state| state.unit);
         match &android.stats {
             _ if android.restarting => "Restarting…",
+            _ if !android.read => "Checking…",
             _ if self.android_failed() => "Failed",
             Some(stats) if stats.ready => "Ready",
             Some(_) => "Starting…",
+            None if unit == Some(Unit::Running) => "Not responding",
             None if unit == Some(Unit::Starting) => "Starting…",
             None if unit == Some(Unit::Stopping) => "Stopping…",
             None if self.installed.larksdroid => "Stopped",
@@ -366,12 +368,10 @@ impl Settings {
             ))];
         }
         let mut parts = self.page(sections, layer, cx);
-        if !self.android.read {
-            return parts;
-        }
         let android = &self.android;
         let live = layer.live();
-        let running = android.stats.is_some();
+        let unit_running = android.unit.is_some_and(|state| state.unit == Unit::Running);
+        let running = android.stats.is_some() || unit_running;
         if running || self.installed.larksdroid {
             let version = android
                 .stats
@@ -419,6 +419,9 @@ impl Settings {
                             .child(self.buttons([restart])),
                     ),
             );
+        }
+        if !self.android.read {
+            return parts;
         }
         {
             // Faint until Android tells its density.

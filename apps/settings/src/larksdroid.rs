@@ -21,6 +21,9 @@ const RELEASE: &str = "/usr/lib/larksdroid/last-update.json";
 /// larksdroidd answers one request at a time, and opening an app may wait
 /// for Android to start.
 const ANSWER: Duration = Duration::from_secs(150);
+/// Status polling must fail fast so Settings stays usable even when Android
+/// or larksdroidd is hung on another request.
+const STATS_ANSWER: Duration = Duration::from_secs(3);
 const MAX_ANSWER: u64 = 8 << 20;
 
 /// How Android runs, while it does.
@@ -115,10 +118,15 @@ impl Action {
 
 /// Asks larksdroidd, and waits for its answer; blocks.
 fn ask(request: Value) -> Result<Value, String> {
+    ask_with_timeout(request, ANSWER)
+}
+
+fn ask_with_timeout(request: Value, timeout: Duration) -> Result<Value, String> {
     let mut stream =
         UnixStream::connect(SOCKET).map_err(|_| "LarksDroid does not run".to_owned())?;
     let answer = (|| {
-        stream.set_read_timeout(Some(ANSWER))?;
+        stream.set_read_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(timeout))?;
         stream.write_all(&serde_json::to_vec(&request)?)?;
         stream.shutdown(std::net::Shutdown::Write)?;
         let mut text = String::new();
@@ -140,7 +148,7 @@ fn ask(request: Value) -> Result<Value, String> {
 /// How Android runs, or why it does not. Cheap: larksdroidd only reads files
 /// for it.
 pub fn cell() -> Cell {
-    let answer = match ask(json!({"command": "stats"})) {
+    let answer = match ask_with_timeout(json!({"command": "stats"}), STATS_ANSWER) {
         Ok(answer) => answer,
         Err(_) => return Cell::Absent,
     };
