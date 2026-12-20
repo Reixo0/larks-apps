@@ -405,7 +405,7 @@ pub static GROUPS: &[Group] = &[
                                 "sound.alarmOutput",
                                 &["both", "speaker", "output"],
                             )),
-                            item("sound.appvolume", "Per-app volume", Kind::Toggle(true))
+                            item("sound.appvolume", "Per-app volume", Kind::Toggle(false))
                                 .detail("Show per-app volume control in the volume dialog when apps play audio")
                                 .larks("sound.appVolume"),
                         ],
@@ -728,6 +728,7 @@ pub static GROUPS: &[Group] = &[
                             "UDFPS icon",
                             Kind::Choice(&["Android 16", "Outline", "Minimal", "Ring"], 0),
                         )
+                        .detail("Larks fingerprint icon styles")
                         .from(Source::Words(
                             "lockScreen.udfpsIcon",
                             &["default", "outline", "minimal", "ring"],
@@ -735,8 +736,9 @@ pub static GROUPS: &[Group] = &[
                         item(
                             "themes.udfpsanim",
                             "UDFPS animation",
-                            Kind::Choice(&["None", "Pulse", "Ripple", "Orbit", "Glow"], 1),
+                            Kind::Choice(&["None", "Pulse", "Ripple", "Orbit", "Glow"], 0),
                         )
+                        .detail("Larks fingerprint animations")
                         .from(Source::Words(
                             "lockScreen.udfpsAnimation",
                             &["none", "pulse", "ripple", "orbit", "glow"],
@@ -1148,7 +1150,7 @@ pub static GROUPS: &[Group] = &[
                             Kind::Choice(&["Default", "Chip", "Oxygen", "Analog", "Simple"], 0),
                         )
                         .from(Source::Numbers("quickSettings.headerClockStyle", &[0, 1, 2, 3, 4])),
-                        item("quicksettings.waveform", "Waveform seekbar", Kind::Toggle(true))
+                        item("quicksettings.waveform", "Waveform seekbar", Kind::Toggle(false))
                             .detail("Show an animated waveform effect for media playback progress")
                             .larks("quickSettings.mediaWaveform"),
                         item("quicksettings.squiggle", "Squiggle animation", Kind::Toggle(true))
@@ -1178,10 +1180,10 @@ pub static GROUPS: &[Group] = &[
                                     "Volume slider below brightness slider",
                                     "Only volume slider",
                                 ],
-                                0,
+                                1,
                             ),
                         )
-                        .from(Source::Numbers("quickSettings.sliderMode", &[0, 1, 2, 3])),
+                        .from(Source::Numbers("quickSettings.sliderMode", &[0, 1, 3, 2])),
                         item(
                             "quicksettings.slidershape",
                             "Brightness slider shape",
@@ -1230,12 +1232,12 @@ pub static GROUPS: &[Group] = &[
                             Kind::Choice(
                                 &[
                                     "Default", "Bounce", "Ripple", "Flip", "Fade", "Pulse", "Shake", "Wobble",
-                                    "Spin", "Squish", "Tilt",
+                                    "Spin", "Squish", "Tilt", "Heartbeat", "Swing",
                                 ],
                                 0,
                             ),
                         )
-                        .from(Source::Numbers("quickSettings.tileAnimation", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])),
+                        .from(Source::Numbers("quickSettings.tileAnimation", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])),
                         item("quicksettings.columns", "Columns & rows", Kind::Opens)
                             .detail("Customize QS columns and rows"),
                         item("quicksettings.tilehaptic", "Haptic feedback", Kind::Toggle(true))
@@ -1326,7 +1328,7 @@ pub static GROUPS: &[Group] = &[
                         item(
                             "gestures.backheight",
                             "Back gesture height",
-                            Kind::Choice(&["Low", "Medium", "High", "Full"], 3),
+                            Kind::Choice(&["Full", "Three quarters", "Half", "Bottom"], 0),
                         )
                         .detail("Screen edge height that triggers the back gesture")
                         .from(Source::Numbers("gestures.backGestureHeight", &[0, 1, 2, 3])),
@@ -2313,7 +2315,7 @@ static SUB_PAGES: &[(&str, Page)] = &[
             icon: Icon::Speaker,
             summary: "Currently playing music on the lock screen",
             content: Content::Settings(&[lead(&[
-                item("lockscreen.nowplaying.on", "Now Playing", Kind::Toggle(true))
+                item("lockscreen.nowplaying.on", "Now Playing", Kind::Toggle(false))
                     .detail("Show currently playing music info on the lock screen and AOD")
                     .larks("lockScreen.nowPlaying"),
                 item("lockscreen.nowplaying.aod", "Show on AOD", Kind::Toggle(true))
@@ -2331,7 +2333,7 @@ static SUB_PAGES: &[(&str, Page)] = &[
             icon: Icon::Photos,
             summary: "Album artwork on the lock screen",
             content: Content::Settings(&[lead(&[
-                item("lockscreen.mediaart.on", "Media cover art", Kind::Toggle(true))
+                item("lockscreen.mediaart.on", "Media cover art", Kind::Toggle(false))
                     .detail("Display media cover art when available")
                     .larks("lockScreen.mediaArt"),
                 item("lockscreen.mediaart.aod", "Show on AOD", Kind::Toggle(false))
@@ -2344,9 +2346,12 @@ static SUB_PAGES: &[(&str, Page)] = &[
                 item(
                     "lockscreen.mediaart.filter",
                     "Cover art filter",
-                    Kind::Choice(&["None", "Blur", "Grayscale", "Grayscale + blur", "Tint"], 1),
+                    Kind::Choice(
+                        &["None", "Blur", "Grayscale", "Sepia", "Tint", "Invert", "Grayscale + blur"],
+                        1,
+                    ),
                 )
-                .from(Source::Numbers("lockScreen.mediaArtFilter", &[0, 1, 2, 3, 4]))
+                .from(Source::Numbers("lockScreen.mediaArtFilter", &[0, 1, 2, 3, 4, 5, 6]))
                 .only("lockscreen.mediaart.on", &[1]),
                 item("lockscreen.mediaart.fade", "Cover art fade level", Kind::Slider(0.4))
                     .detail("Set the fade level for media cover art")
@@ -2368,7 +2373,7 @@ static SUB_PAGES: &[(&str, Page)] = &[
             summary: "Visual charging effects on lock screen and AOD",
             content: Content::Settings(&[
                 lead(&[
-                    item("lockscreen.charging.on", "Charging animation", Kind::Toggle(true))
+                    item("lockscreen.charging.on", "Charging animation", Kind::Toggle(false))
                         .detail("Show visual effects when charging on the lock screen or AOD")
                         .larks("lockScreen.chargingAnimation"),
                     item(
