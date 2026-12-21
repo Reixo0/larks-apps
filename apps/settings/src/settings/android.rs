@@ -68,6 +68,10 @@ pub(super) struct Android {
     release: Option<String>,
     /// The Android apps in the launcher.
     apps: Vec<App>,
+    /// `apps` has been read once.
+    apps_read: bool,
+    /// The app to ask about uninstalling once `apps` names it.
+    uninstall_asked: Option<String>,
     /// What Android said about each app, by package, or why it did not.
     details: HashMap<String, Result<Details, String>>,
     /// The app being acted on, and what its screen says meanwhile.
@@ -115,7 +119,13 @@ impl Settings {
             self.read_android_apps(cx);
         }
         if let Screen::AndroidApp { package } = &self.screen {
-            self.read_details(package.to_string(), cx);
+            let package = package.to_string();
+            self.read_details(package.clone(), cx);
+            // Opened from home: Android's own page has not read them, or
+            // the app came since.
+            if self.android_app(&package).is_none() {
+                self.read_android_apps(cx);
+            }
         }
         if self.android.reading.is_some() {
             return;
@@ -290,6 +300,8 @@ impl Settings {
                     .into_iter()
                     .filter(|app| app.android.is_some())
                     .collect();
+                view.android.apps_read = true;
+                view.ask_pending_uninstall(cx);
                 cx.notify();
             });
         })
@@ -595,7 +607,11 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         let Some(app) = self.android_app(package) else {
-            return vec![self.chip_row("This app is no longer installed")];
+            return if self.android.apps_read {
+                vec![self.chip_row("This app is no longer installed")]
+            } else {
+                Vec::new()
+            };
         };
         let android = &self.android;
         let ready = android.stats.as_ref().is_some_and(|stats| stats.ready);
@@ -849,6 +865,34 @@ impl Settings {
             });
         })
         .detach();
+    }
+
+    /// The page `arg` opened asks to uninstall its app, now or once the
+    /// apps are read.
+    pub(super) fn ask_uninstall_from(&mut self, arg: &str, cx: &mut Context<Self>) {
+        self.android.uninstall_asked = arg
+            .strip_prefix(super::UNINSTALL_PAGE)
+            .map(ToOwned::to_owned);
+        // An app not known yet is asked about once the apps are read.
+        if self
+            .android
+            .uninstall_asked
+            .as_deref()
+            .is_some_and(|package| self.android_app(package).is_some())
+        {
+            self.ask_pending_uninstall(cx);
+        }
+    }
+
+    fn ask_pending_uninstall(&mut self, cx: &mut Context<Self>) {
+        let Some(package) = self.android.uninstall_asked.take() else {
+            return;
+        };
+        let shown = matches!(&self.screen, Screen::AndroidApp { package: shown }
+            if shown.as_ref() == package);
+        if shown && self.android_app(&package).is_some() {
+            self.ask_uninstall_android_app(package, cx);
+        }
     }
 
     fn ask_uninstall_android_app(&mut self, package: String, cx: &mut Context<Self>) {

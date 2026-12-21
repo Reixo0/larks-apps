@@ -14,6 +14,7 @@ mod devices;
 mod dialogs;
 mod fingers;
 mod gaming;
+mod highlight;
 mod home;
 mod hotspot;
 mod languages;
@@ -626,6 +627,8 @@ pub struct Settings {
     /// Each screen's scroll position, by `Screen::key`. A page opened afresh
     /// starts at its top; one gone back to is where it was left.
     scrolls: HashMap<&'static str, ScrollHandle>,
+    /// The section Settings was opened at.
+    highlight: Option<highlight::Highlight>,
     dialog: Option<(Dialog, Tween)>,
     /// The password dialog's field, and whether it shows what is typed.
     password: Entity<TextInput>,
@@ -858,6 +861,7 @@ impl Settings {
             searching: false,
             top_away: ScrollAway::default(),
             scrolls: HashMap::new(),
+            highlight: None,
             dialog: None,
             password,
             revealed: false,
@@ -947,6 +951,10 @@ impl Settings {
             _subscriptions: subscriptions,
         };
         settings.follow_screen(cx);
+        if let Some(arg) = page.as_deref() {
+            settings.ask_uninstall_from(arg, cx);
+            settings.highlight_from(arg, cx);
+        }
         settings
     }
 
@@ -1097,7 +1105,11 @@ impl Settings {
     /// `settings <page>` while Settings runs.
     pub fn show_page(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match start_screen(id) {
-            Some(screen) => self.open(screen, window, cx),
+            Some(screen) => {
+                self.open(screen, window, cx);
+                self.ask_uninstall_from(id, cx);
+                self.highlight_from(id, cx);
+            }
             None => eprintln!("settings: no page {id}"),
         }
     }
@@ -1472,6 +1484,7 @@ impl Settings {
             || self.lights.animating(now)
             || self.slider.animating(now)
             || self.gaming.animating(now)
+            || self.highlight.as_ref().is_some_and(|each| each.animating(now))
             || tweens.iter().flatten().any(|tween| tween.running(now))
     }
 
@@ -1559,6 +1572,9 @@ impl Settings {
             Screen::AddKeyboard => self.add_keyboard_screen(layer, cx),
             Screen::AddLanguage { id } => self.add_language_screen(id),
         };
+        if layer.live() {
+            self.follow_highlight(&scroll, now);
+        }
         let content = div()
             .id(screen.key())
             .size_full()
@@ -1780,5 +1796,59 @@ fn start_screen(arg: &str) -> Option<Screen> {
             path: SharedString::from(path.to_owned()),
         });
     }
-    catalog::page(arg).map(Screen::Page)
+    if let Some(package) = android_page(arg) {
+        return Some(Screen::AndroidApp {
+            package: SharedString::from(package.to_owned()),
+        });
+    }
+    let page = highlight::target(arg).map_or(arg, |(page, _)| page);
+    catalog::page(page).map(Screen::Page)
+}
+
+/// The Android app of an `android-app:<package>` page (App info on home's
+/// icon menu) or an `uninstall-app:<package>` one, which also asks to
+/// uninstall it.
+fn android_page(arg: &str) -> Option<&str> {
+    let package = arg
+        .strip_prefix("android-app:")
+        .or_else(|| arg.strip_prefix(UNINSTALL_PAGE))?;
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    };
+    (package.contains('.') && package.split('.').all(plain)).then_some(package)
+}
+
+const UNINSTALL_PAGE: &str = "uninstall-app:";
+
+#[cfg(test)]
+mod start_screen_tests {
+    use super::*;
+
+    #[test]
+    fn android_pages_take_only_package_names() {
+        assert_eq!(
+            android_page("android-app:org.example.app"),
+            Some("org.example.app")
+        );
+        assert_eq!(
+            android_page("uninstall-app:org.example_1"),
+            Some("org.example_1")
+        );
+        for arg in [
+            "android-app:",
+            "android-app:one",
+            "android-app:a..b",
+            "android-app:a.b/c",
+            "apps",
+        ] {
+            assert_eq!(android_page(arg), None, "{arg}");
+        }
+        assert!(matches!(
+            start_screen("android-app:org.example"),
+            Some(Screen::AndroidApp { package }) if package.as_ref() == "org.example"
+        ));
+    }
 }

@@ -584,6 +584,9 @@ pub static GROUPS: &[Group] = &[
                             item("homescreen.wrap", "Auto-adapt icons", Kind::Toggle(false))
                                 .detail("Put icons without an Android shape on a white circle")
                                 .larks("home.wrapIcons"),
+                            item("homescreen.lock", "Lock home screen", Kind::Toggle(false))
+                                .detail("Icons cannot be moved, added or removed")
+                                .larks("home.locked"),
                         ],
                     ),
                     section(
@@ -605,6 +608,25 @@ pub static GROUPS: &[Group] = &[
                         &[
                             item("homescreen.glancetime", "Show the time", Kind::Toggle(true))
                                 .larks("home.glanceShowsTime"),
+                            item("homescreen.glancebattery", "Battery status", Kind::Toggle(true))
+                                .larks("home.glanceBattery"),
+                            item("homescreen.glancetorch", "Flashlight status", Kind::Toggle(true))
+                                .larks("home.glanceTorch"),
+                            item("homescreen.glancemedia", "Now playing", Kind::Toggle(true))
+                                .larks("home.glanceNowPlaying"),
+                        ],
+                    ),
+                    // Lawnchair's Home screen > Pop-up menu.
+                    section(
+                        "Show in the home options menu",
+                        &[
+                            item("homescreen.optwallpapers", "Wallpapers row", Kind::Toggle(true))
+                                .larks("home.optionWallpapers"),
+                            item("homescreen.optlock", "Lock row", Kind::Toggle(false))
+                                .detail("Adds a row that locks home; it does not lock it itself")
+                                .larks("home.optionLock"),
+                            item("homescreen.optsystem", "System settings row", Kind::Toggle(false))
+                                .larks("home.optionSystemSettings"),
                         ],
                     ),
                 ]),

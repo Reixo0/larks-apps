@@ -71,10 +71,16 @@ impl Settings {
             .filter(|item| self.applies(item))
             .collect();
         let count = items.len();
+        let shell = island(&self.look).relative().children(
+            layer
+                .live()
+                .then(|| self.highlight_fill(section))
+                .flatten(),
+        );
         items
             .into_iter()
             .enumerate()
-            .fold(island(&self.look), |island, (ix, item)| {
+            .fold(shell, |island, (ix, item)| {
                 island
                     .when(ix > 0, |island| island.child(self.separator(0.)))
                     .child(self.setting(item, ix == 0, ix + 1 == count, layer, cx))
