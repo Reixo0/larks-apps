@@ -58,6 +58,8 @@ pub enum Content {
     /// The camera, the microphone and location, for every app and each,
     /// through the phone's privacy service; then settings in sections.
     Privacy(&'static [Section]),
+    /// The app drawer's settings in sections, then which apps it shows.
+    Drawer(&'static [Section]),
     /// Settings in sections, then the apps installed.
     Apps(&'static [Section]),
     /// Android through LarksDroid: the switch in sections, then how it runs
@@ -584,6 +586,15 @@ pub static GROUPS: &[Group] = &[
                             item("homescreen.wrap", "Auto-adapt icons", Kind::Toggle(false))
                                 .detail("Put icons without an Android shape on a white circle")
                                 .larks("home.wrapIcons"),
+                            item("homescreen.sides", "Side margins", Kind::Slider(0.5000))
+                                .from(Source::Range("home.layout.sideFactor", 0.0, 2.0)),
+                            item("homescreen.vertical", "Top and bottom margins", Kind::Slider(0.5000))
+                                .from(Source::Range("home.layout.verticalFactor", 0.0, 2.0)),
+                            item("homescreen.widgetpadding", "Space around widgets", Kind::Slider(0.5000))
+                                .from(Source::Range("home.layout.widgetPaddingFactor", 0.0, 2.0)),
+                            item("homescreen.newapps", "Add new apps to home", Kind::Toggle(true))
+                                .detail("Off, or with home locked, they are only in the app drawer")
+                                .larks("home.layout.addNewApps"),
                             item("homescreen.lock", "Lock home screen", Kind::Toggle(false))
                                 .detail("Icons cannot be moved, added or removed")
                                 .larks("home.locked"),
@@ -601,19 +612,54 @@ pub static GROUPS: &[Group] = &[
                             )
                             .from(Source::Numbers("home.dockIcons", &[3, 4, 5, 6, 7]))
                             .only("homescreen.dock", &[1]),
+                            item("homescreen.docklabels", "Show dock labels", Kind::Toggle(false))
+                                .larks("home.layout.dockLabels")
+                                .only("homescreen.dock", &[1]),
+                            item("homescreen.dockplate", "Dock background", Kind::Toggle(false))
+                                .larks("home.layout.dockBackground")
+                                .only("homescreen.dock", &[1]),
+                            item("homescreen.dockopacity", "Background opacity", Kind::Slider(1.0000))
+                                .from(Source::Range("home.layout.dockOpacity", 0.05, 1.0))
+                                .only("homescreen.dockplate", &[1]),
+                            item("homescreen.dockradius", "Background corners", Kind::Slider(0.0800))
+                                .from(Source::Range("home.layout.dockRadius", 0.0, 100.0))
+                                .only("homescreen.dockplate", &[1]),
+                            item("homescreen.dockbottom", "Space under the dock", Kind::Slider(0.5882))
+                                .from(Source::Range("home.layout.dockBottomFactor", 0.0, 1.7))
+                                .only("homescreen.dock", &[1]),
+                            item("homescreen.indicator", "Page indicator height", Kind::Slider(1.0000))
+                                .from(Source::Range("home.layout.indicatorFactor", 0.0, 1.0)),
+                        ],
+                    ),
+                    section(
+                        "Notification dots",
+                        &[
+                            item("homescreen.dots", "Notification dots", Kind::Toggle(true))
+                                .detail("On the icons of apps with notifications")
+                                .larks("home.layout.notificationDots"),
+                            item("homescreen.dotcount", "Show the number", Kind::Toggle(false))
+                                .larks("home.layout.notificationCount")
+                                .only("homescreen.dots", &[1]),
                         ],
                     ),
                     section(
                         "At a Glance",
                         &[
+                            item("homescreen.glance", "Show At a Glance", Kind::Toggle(true))
+                                .detail("The date, and what is going on, across the top of home")
+                                .larks("home.layout.glance"),
                             item("homescreen.glancetime", "Show the time", Kind::Toggle(true))
-                                .larks("home.glanceShowsTime"),
+                                .larks("home.glanceShowsTime")
+                                .only("homescreen.glance", &[1]),
                             item("homescreen.glancebattery", "Battery status", Kind::Toggle(true))
-                                .larks("home.glanceBattery"),
+                                .larks("home.glanceBattery")
+                                .only("homescreen.glance", &[1]),
                             item("homescreen.glancetorch", "Flashlight status", Kind::Toggle(true))
-                                .larks("home.glanceTorch"),
+                                .larks("home.glanceTorch")
+                                .only("homescreen.glance", &[1]),
                             item("homescreen.glancemedia", "Now playing", Kind::Toggle(true))
-                                .larks("home.glanceNowPlaying"),
+                                .larks("home.glanceNowPlaying")
+                                .only("homescreen.glance", &[1]),
                         ],
                     ),
                     // Lawnchair's Home screen > Pop-up menu.
@@ -627,6 +673,113 @@ pub static GROUPS: &[Group] = &[
                                 .larks("home.optionLock"),
                             item("homescreen.optsystem", "System settings row", Kind::Toggle(false))
                                 .larks("home.optionSystemSettings"),
+                        ],
+                    ),
+                ]),
+            },
+            Page {
+                id: "appdrawer",
+                title: "App drawer",
+                icon: Icon::Apps,
+                summary: "Grid, icons, search, hidden apps",
+                content: Content::Drawer(&[
+                    section(
+                        "Grid",
+                        &[
+                            item("appdrawer.columns", "Columns", Kind::Choice(&["3", "4", "5", "6", "7", "8", "9", "10"], 2))
+                                .from(Source::Numbers("home.drawer.columns", &[3, 4, 5, 6, 7, 8, 9, 10])),
+                            item("appdrawer.rowheight", "Row height", Kind::Slider(0.5833))
+                                .from(Source::Range("home.drawer.rowHeightFactor", 0.3, 1.5)),
+                            item("appdrawer.sides", "Side margins", Kind::Slider(0.0667))
+                                .from(Source::Range("home.drawer.sideFactor", 0.0, 1.5)),
+                            item("appdrawer.top", "Top margin", Kind::Slider(0.0000))
+                                .from(Source::Range("home.drawer.topFactor", 1.0, 2.0)),
+                        ],
+                    ),
+                    section(
+                        "Icons",
+                        &[
+                            item("appdrawer.iconsize", "Icon size", Kind::Slider(0.5000))
+                                .from(Source::Range("home.drawer.iconSizeFactor", 0.5, 1.5)),
+                            item("appdrawer.labels", "Show icon labels", Kind::Toggle(true))
+                                .larks("home.drawer.showLabels"),
+                            item("appdrawer.labelsize", "Label size", Kind::Slider(0.5000))
+                                .from(Source::Range("home.drawer.labelSizeFactor", 0.5, 1.5))
+                                .only("appdrawer.labels", &[1]),
+                            item("appdrawer.twolines", "Long names on two lines", Kind::Toggle(true))
+                                .detail("A single long word is still cut short, as on Android")
+                                .larks("home.drawer.twoLines")
+                                .only("appdrawer.labels", &[1]),
+                        ],
+                    ),
+                    section(
+                        "Style",
+                        &[
+                            item("appdrawer.opacity", "Background opacity", Kind::Slider(0.5000))
+                                .from(Source::Range("home.drawer.opacity", 0.0, 1.0)),
+                        ],
+                    ),
+                    section(
+                        "Search bar",
+                        &[
+                            item("appdrawer.search", "Show search bar", Kind::Toggle(true))
+                                .larks("home.drawer.searchBar"),
+                            item("appdrawer.searchbackground", "Search bar background", Kind::Toggle(true))
+                                .larks("home.drawer.searchBackground")
+                                .only("appdrawer.search", &[1]),
+                            item("appdrawer.keyboard", "Show the keyboard at once", Kind::Toggle(false))
+                                .detail("Start typing as soon as the drawer opens")
+                                .larks("home.drawer.showKeyboard")
+                                .only("appdrawer.search", &[1]),
+                        ],
+                    ),
+                    section(
+                        "List",
+                        &[
+                            item("appdrawer.suggestions", "Recently used apps", Kind::Toggle(true))
+                                .detail("A row at the top of the drawer")
+                                .larks("home.drawer.suggestions"),
+                            item("appdrawer.remember", "Remember position", Kind::Toggle(false))
+                                .detail("Open where you left the list")
+                                .larks("home.drawer.rememberPosition"),
+                            item("appdrawer.scrollbar", "Show scrollbar", Kind::Toggle(true))
+                                .larks("home.drawer.scrollbar"),
+                        ],
+                    ),
+                ]),
+            },
+            Page {
+                id: "folders",
+                title: "Folders",
+                icon: Icon::Archive,
+                summary: "Size, opacity, labels",
+                content: Content::Settings(&[
+                    section(
+                        "Grid",
+                        &[
+                            item("folders.columns", "Most columns", Kind::Segmented(&["2", "3", "4", "5"], 2))
+                                .from(Source::Numbers("home.folder.columns", &[2, 3, 4, 5])),
+                            item("folders.rows", "Most rows", Kind::Segmented(&["2", "3", "4", "5"], 2))
+                                .from(Source::Numbers("home.folder.rows", &[2, 3, 4, 5])),
+                        ],
+                    ),
+                    section(
+                        "Style",
+                        &[
+                            item("folders.preview", "Folder icon opacity", Kind::Slider(1.0000))
+                                .from(Source::Range("home.folder.previewOpacity", 0.0, 1.0)),
+                            item("folders.opacity", "Open folder opacity", Kind::Slider(1.0000))
+                                .from(Source::Range("home.folder.opacity", 0.0, 1.0)),
+                        ],
+                    ),
+                    section(
+                        "Icons",
+                        &[
+                            item("folders.labels", "Show icon labels", Kind::Toggle(true))
+                                .larks("home.folder.showLabels"),
+                            item("folders.labelsize", "Label size", Kind::Slider(0.5000))
+                                .from(Source::Range("home.folder.labelSizeFactor", 0.5, 1.5))
+                                .only("folders.labels", &[1]),
                         ],
                     ),
                 ]),
@@ -2541,6 +2694,7 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
     };
     match key {
         _ if key.starts_with("statusbar.pad") => Some((low, high, 1.0, "dp")),
+        "homescreen.dockradius" => Some((low, high, 1.0, "dp")),
         "statusbar.traffic.threshold" => Some((low, high, 10.0, "KB/s")),
         "statusbar.traffic.interval" => Some((low, high, 1.0, "seconds")),
         "statusbar.batterybar.thickness" => Some((low, high, 1.0, "dp")),
@@ -2563,6 +2717,17 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
         | "quicksettings.rows.landscape"
         | "quicksettings.qqsrows.portrait" => Some((low, high, 1.0, "")),
         _ => None,
+    }
+}
+
+/// What a slider's level means, when it is not its place on the slider: the
+/// launcher's sizes, margins and opacities say theirs, as Lawnchair does.
+pub fn meant(key: &str, level: f32) -> f32 {
+    match find(key).map(|item| item.source) {
+        Some(Source::Range(path, low, high)) if path.starts_with("home.") => {
+            low + level * (high - low)
+        }
+        _ => level,
     }
 }
 
@@ -2638,6 +2803,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
         let sections = match page.content {
             Content::Settings(sections)
             | Content::Privacy(sections)
+            | Content::Drawer(sections)
             | Content::Apps(sections)
             | Content::Android(sections)
             | Content::Monitor(sections) => sections,
@@ -2681,6 +2847,23 @@ mod tests {
                 item.key
             );
         }
+    }
+
+    #[test]
+    fn launcher_sliders_say_their_size() {
+        for (key, start) in [
+            ("homescreen.iconsize", 1.0),
+            ("homescreen.dockbottom", 1.0),
+            ("appdrawer.sides", 0.1),
+            ("appdrawer.opacity", 0.5),
+            ("folders.opacity", 1.0),
+        ] {
+            let Some(&Kind::Slider(level)) = find(key).map(|item| &item.kind) else {
+                panic!("{key}");
+            };
+            assert!((meant(key, level) - start).abs() < 0.001, "{key}");
+        }
+        assert_eq!(meant("style.dim", 0.5), 0.5);
     }
 
     #[test]

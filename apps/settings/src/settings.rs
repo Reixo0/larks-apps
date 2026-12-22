@@ -1171,7 +1171,10 @@ impl Settings {
         {
             self.read_languages(cx);
         }
-        if self.screen.is_page("apps") || self.screen.is_page("slider") {
+        if self.screen.is_page("apps")
+            || self.screen.is_page("appdrawer")
+            || self.screen.is_page("slider")
+        {
             self.read_apps(cx);
         }
         if self.screen.is_page("privacy") {
@@ -1546,6 +1549,7 @@ impl Settings {
                 Content::Privacy(sections) => self.privacy_page(sections, layer, cx),
                 Content::About => self.about_page(layer, cx),
                 Content::Storage => self.storage_page(),
+                Content::Drawer(sections) => self.drawer_page(sections, layer, cx),
                 Content::Apps(sections) => self.apps_page(sections, layer, cx),
                 Content::Android(sections) => self.android_page(sections, layer, cx),
                 Content::Monitor(sections) => self.monitor_page(sections, layer, cx),

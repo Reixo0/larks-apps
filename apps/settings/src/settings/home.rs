@@ -45,6 +45,7 @@ impl Settings {
                         Content::Gaming => self.gaming_summary(),
                         Content::Settings(_)
                         | Content::Privacy(_)
+                        | Content::Drawer(_)
                         | Content::Apps(_)
                         | Content::Display
                         | Content::Lights

@@ -130,12 +130,7 @@ impl Settings {
         cx: &mut Context<Self>,
         slide: OnSlide,
     ) -> Stateful<Div> {
-        // Home's sizes run from half to one and a half times Lawnchair's:
-        // they show the size, not the slider's place.
-        let value = match key {
-            "homescreen.iconsize" | "homescreen.labelsize" => 0.5 + level,
-            _ => level,
-        };
+        let value = crate::catalog::meant(key, level);
         let shown = match crate::catalog::whole_steps(key) {
             Some((low, high, step, unit)) => {
                 let number = ((low + level * (high - low)) / step).round() * step;

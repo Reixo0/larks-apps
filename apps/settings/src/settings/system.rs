@@ -5,18 +5,18 @@
 
 use std::time::Duration;
 
-use larks_look::words::{self, tr};
-use larks_look_gpui::{Icon, dp};
 use gpui::{
     Context, Div, Focusable, ObjectFit, SharedString, Stateful, StyledImage, Window, div, img,
     prelude::*, px,
 };
+use larks_look::words::{self, tr};
+use larks_look_gpui::{Icon, dp};
 use serde_json::{Value, json};
 
 use super::parts::{ROW_GAP, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog::{self, Item, Section};
-use crate::{about, apps, clock, larks, larksdroid, language};
+use crate::{about, apps, clock, language, larks, larksdroid};
 
 /// An app's icon in the installed apps, in dp.
 pub(super) const APP_ICON: f32 = 36.0;
@@ -371,6 +371,41 @@ impl Settings {
         parts
     }
 
+    /// The App drawer page: its settings, then each app with whether the
+    /// drawer shows it.
+    pub(super) fn drawer_page(
+        &self,
+        sections: &'static [Section],
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let mut parts = self.page(sections, layer, cx);
+        let installed = &self.installed.apps;
+        if installed.is_empty() {
+            return parts;
+        }
+        let hidden = hidden_apps(self.kept(HIDDEN));
+        parts.push(self.chip_row(tr("Apps in the drawer")));
+        parts.push(self.rows_island(
+            installed.iter(),
+            ROW_PAD + APP_ICON + ROW_GAP,
+            |app, ends| {
+                let shown = !hidden.contains(&app.id);
+                let row = self.app_row(app, ends).child(self.toggle(shown));
+                let id = app.id.clone();
+                self.live(row, layer.live(), cx, move |this, _, cx| {
+                    let id = id.clone();
+                    this.change(
+                        "Hidden apps",
+                        move |document| set_hidden(document, &id, shown),
+                        cx,
+                    )
+                })
+            },
+        ));
+        parts
+    }
+
     pub(super) fn app_row(&self, app: &apps::App, (first, last): (bool, bool)) -> Stateful<Div> {
         let radius = px(self.look.group_radius());
         let picture = match &app.icon {
@@ -394,10 +429,57 @@ impl Settings {
     }
 }
 
+/// The ids of the apps the drawer leaves out.
+const HIDDEN: &str = "home.drawer.hiddenApps";
+
+fn hidden_apps(kept: Option<&Value>) -> Vec<String> {
+    kept.and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Hides the app `id` from the drawer, or shows it again.
+fn set_hidden(document: &mut Value, id: &str, hide: bool) {
+    let mut hidden = hidden_apps(Some(larks::at(document, HIDDEN)));
+    hidden.retain(|each| each != id);
+    if hide {
+        hidden.push(id.to_owned());
+    }
+    larks::put(document, HIDDEN, json!(hidden));
+}
+
 /// A zone's city in the app's language.
 fn tr_city(zone: &str) -> String {
     match clock::ZONES.iter().find(|(_, each)| *each == zone) {
         Some((city, _)) => tr(city).to_owned(),
         None => clock::city(zone),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HIDDEN, hidden_apps, set_hidden};
+    use crate::larks;
+    use serde_json::json;
+
+    #[test]
+    fn an_app_is_hidden_once_and_comes_back() {
+        let mut document = json!({"home": {"columns": 5}});
+        set_hidden(&mut document, "a.desktop", true);
+        set_hidden(&mut document, "a.desktop", true);
+        set_hidden(&mut document, "b.desktop", true);
+        assert_eq!(
+            hidden_apps(Some(larks::at(&document, HIDDEN))),
+            ["a.desktop", "b.desktop"]
+        );
+        set_hidden(&mut document, "a.desktop", false);
+        assert_eq!(
+            hidden_apps(Some(larks::at(&document, HIDDEN))),
+            ["b.desktop"]
+        );
+        assert_eq!(document["home"]["columns"], json!(5));
     }
 }
