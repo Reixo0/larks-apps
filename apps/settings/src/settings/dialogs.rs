@@ -329,6 +329,14 @@ impl Settings {
                     .child(self.dialog_field(&self.clock_field, false, cx))
                     .child(self.answers("Set", Fill::Accent, typed, cx))
             }
+            Dialog::Daily { item, error } => {
+                let typed = !self.clock_field.read(cx).text().trim().is_empty();
+                self.form(island)
+                    .child(self.dialog_title(item.title))
+                    .child(self.said(error.unwrap_or("Hours and minutes: 17:45"), error.is_some()))
+                    .child(self.dialog_field(&self.clock_field, false, cx))
+                    .child(self.answers("Set", Fill::Accent, typed, cx))
+            }
             Dialog::Finger { finger } => {
                 let named = !self.finger_field.read(cx).text().trim().is_empty();
                 let form = self
@@ -624,6 +632,7 @@ impl Settings {
                 }
             }
             Dialog::Clock { date, .. } => self.set_clock(date, window, cx),
+            Dialog::Daily { item, .. } => self.set_daily(item, window, cx),
             Dialog::Text { item } => self.submit_text(item, window, cx),
             Dialog::HotspotSsid => self.submit_hotspot_ssid(window, cx),
             Dialog::HotspotPassword => self.submit_hotspot_password(window, cx),

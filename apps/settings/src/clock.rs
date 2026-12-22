@@ -195,16 +195,28 @@ pub fn with_date(typed: &str) -> Option<i64> {
 /// Today at the time as typed, "17:45": seconds since the epoch; None when
 /// it is no time.
 pub fn with_time(typed: &str) -> Option<i64> {
-    let (hour, minute) = typed.trim().split_once([':', '.'])?;
-    let (hour, minute): (i32, i32) = (hour.trim().parse().ok()?, minute.trim().parse().ok()?);
-    if !(0..24).contains(&hour) || !(0..60).contains(&minute) {
-        return None;
-    }
+    let minutes = minutes(typed)?;
     let mut tm = now();
-    tm.tm_hour = hour;
-    tm.tm_min = minute;
+    tm.tm_hour = minutes / 60;
+    tm.tm_min = minutes % 60;
     tm.tm_sec = 0;
     Some(seconds(tm))
+}
+
+/// "17:45" as minutes from midnight.
+pub fn minutes(typed: &str) -> Option<i32> {
+    let (hour, minute) = typed.trim().split_once([':', '.'])?;
+    let (hour, minute): (i32, i32) = (hour.trim().parse().ok()?, minute.trim().parse().ok()?);
+    ((0..24).contains(&hour) && (0..60).contains(&minute)).then_some(hour * 60 + minute)
+}
+
+/// Minutes from midnight as [`time_text`] writes them.
+pub fn minutes_text(minutes: i64, twenty_four: bool) -> String {
+    let minutes = minutes.clamp(0, 24 * 60 - 1) as i32;
+    let mut tm = now();
+    tm.tm_hour = minutes / 60;
+    tm.tm_min = minutes % 60;
+    time_text(&tm, twenty_four)
 }
 
 /// The local day of `ms` milliseconds since the epoch: "2026-10-23".

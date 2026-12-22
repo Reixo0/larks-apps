@@ -62,18 +62,9 @@ impl Settings {
             )));
         }
 
-        parts.push(self.chip_row("Appearance"));
-        parts.push(island(&self.look).child(self.options_row(
-            "display.scheme",
-            "Appearance",
-            None,
-            &["Dark", "Light"],
-            usize::from(!prefs.dark),
-            live,
-            (true, true),
-            cx,
-            Rc::new(|this, option, _, cx| this.set_dark(option == 0, cx)),
-        )));
+        // Adaptive brightness goes with the slider.
+        let (adaptive, sections) = sections.split_at(1);
+        parts.extend(self.page(adaptive, layer, cx));
 
         parts.push(self.chip_row("Screen"));
         let timeout = self
@@ -159,16 +150,6 @@ impl Settings {
             }
         })
         .detach();
-    }
-
-    /// Switches Larks to the dark or light appearance; every app follows,
-    /// this one too.
-    fn set_dark(&mut self, dark: bool, cx: &mut Context<Self>) {
-        self.change(
-            "Appearance",
-            move |document| larks::set_dark(document, dark),
-            cx,
-        );
     }
 
     fn choose_screen_off(&mut self, cx: &mut Context<Self>) {

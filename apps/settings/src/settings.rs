@@ -435,6 +435,12 @@ enum Dialog {
         date: bool,
         error: Option<&'static str>,
     },
+    /// The time of day a schedule turns something on or off; `error` says
+    /// why it is asked again.
+    Daily {
+        item: &'static Item,
+        error: Option<&'static str>,
+    },
     /// A colour setting (EvolutionX's ColorPickerDialog): `old` as it was,
     /// the colour being picked as hue, saturation and value, and its alpha.
     Color {

@@ -9,7 +9,7 @@ use gpui::{
     Context, Div, Focusable, ObjectFit, SharedString, Stateful, StyledImage, Window, div, img,
     prelude::*, px,
 };
-use larks_look::words::{self, tr};
+use larks_look::words::{self, fill, tr};
 use larks_look_gpui::{Icon, dp};
 use serde_json::{Value, json};
 
@@ -20,6 +20,22 @@ use crate::{about, apps, clock, language, larks, larksdroid};
 
 /// An app's icon in the installed apps, in dp.
 pub(super) const APP_ICON: f32 = 36.0;
+
+/// Android's own times for its schedules, in minutes from midnight: 22:00
+/// and 6:00.
+const EVENING: i64 = 22 * 60;
+const MORNING: i64 = 6 * 60;
+
+/// Where the time of day a row asks for is kept, and what it starts as.
+fn daily(key: &str) -> Option<(&'static str, i64)> {
+    Some(match key {
+        "display.dark.start" => ("display.darkStart", EVENING),
+        "display.dark.end" => ("display.darkEnd", MORNING),
+        "display.nightlight.start" => ("display.nightLightStart", EVENING),
+        "display.nightlight.end" => ("display.nightLightEnd", MORNING),
+        _ => return None,
+    })
+}
 
 impl Settings {
     /// Reads the clock every second while Date and time or the time zones
@@ -85,6 +101,7 @@ impl Settings {
             "display.rotate" => {
                 self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
             }
+            "display.dark.use" => self.larks.prefs().is_none_or(|prefs| prefs.dark),
             _ => false,
         }
     }
@@ -98,6 +115,15 @@ impl Settings {
                 self.change(
                     item.title,
                     move |document| document["rotationLock"] = serde_json::json!({"enabled": !on}),
+                    cx,
+                );
+            }
+            // Every app follows, this one too.
+            "display.dark.use" => {
+                let dark = !self.own_on(item);
+                self.change(
+                    item.title,
+                    move |document| larks::set_dark(document, dark),
                     cx,
                 );
             }
@@ -205,7 +231,18 @@ impl Settings {
             }),
             "time.date" => Some(clock::date_text(&now).into()),
             "time.time" => Some(clock::time_text(&now, twenty_four).into()),
-            _ => None,
+            "display.adaptive" => {
+                let on = catalog::find("display.adaptive.use").is_some_and(|item| self.on(item));
+                Some(if on { "On" } else { "Off" }.into())
+            }
+            "display.dark" => self.schedule_shown("display.dark.use", "display.dark"),
+            "display.nightlight" => {
+                self.schedule_shown("display.nightlight.use", "display.nightLight")
+            }
+            key => {
+                let (path, start) = daily(key)?;
+                Some(self.minutes_shown(path, start).into())
+            }
         }
     }
 
@@ -216,7 +253,83 @@ impl Settings {
             "time.zone" => self.note(tr("The clock does not answer"), cx),
             "time.date" => self.ask_clock(true, None, window, cx),
             "time.time" => self.ask_clock(false, None, window, cx),
+            key if daily(key).is_some() => self.ask_daily(item, None, window, cx),
             _ => {}
+        }
+    }
+
+    /// The time of day kept at `path`, in minutes from midnight.
+    fn minutes(&self, path: &str, start: i64) -> i64 {
+        self.kept(path).and_then(Value::as_i64).unwrap_or(start)
+    }
+
+    fn minutes_shown(&self, path: &str, start: i64) -> String {
+        let twenty_four = catalog::find("time.24").is_some_and(|item| self.on(item));
+        clock::minutes_text(self.minutes(path, start), twenty_four)
+    }
+
+    /// Whether the toggle `key` is on, and when the schedule under `path`
+    /// switches it next, as Android puts it.
+    fn schedule_shown(&self, key: &str, path: &str) -> Option<SharedString> {
+        let on = self.on(catalog::find(key)?);
+        let schedule = self.kept(&format!("{path}Schedule"));
+        let next = match (schedule.and_then(Value::as_str), on) {
+            (Some("sun"), true) => tr("Will turn off automatically at sunrise").to_owned(),
+            (Some("sun"), false) => tr("Will turn on automatically at sunset").to_owned(),
+            (Some("custom"), true) => fill(
+                "Will turn off automatically at {time}",
+                &[("time", &self.minutes_shown(&format!("{path}End"), MORNING))],
+            ),
+            (Some("custom"), false) => fill(
+                "Will turn on automatically at {time}",
+                &[(
+                    "time",
+                    &self.minutes_shown(&format!("{path}Start"), EVENING),
+                )],
+            ),
+            _ => return Some(if on { "On" } else { "Off" }.into()),
+        };
+        Some(format!("{} / {next}", tr(if on { "On" } else { "Off" })).into())
+    }
+
+    /// Asks for the time of day a schedule turns something on or off,
+    /// saying `error` when asked again.
+    fn ask_daily(
+        &mut self,
+        item: &Item,
+        error: Option<&'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(item), Some((path, start))) = (catalog::find(item.key), daily(item.key)) else {
+            return;
+        };
+        if error.is_none() {
+            let typed = clock::minutes_text(self.minutes(path, start), true);
+            self.clock_field
+                .update(cx, |input, cx| input.set_text(typed, cx));
+        }
+        self.show(Dialog::Daily { item, error }, cx);
+        window.focus(&self.clock_field.focus_handle(cx), cx);
+    }
+
+    /// Keeps the time of day the dialog's field says.
+    pub(super) fn set_daily(
+        &mut self,
+        item: &'static Item,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(minutes) = clock::minutes(self.clock_field.read(cx).text()) else {
+            return self.ask_daily(item, Some("Not a time"), window, cx);
+        };
+        self.dismiss(window, cx);
+        if let Some((path, _)) = daily(item.key) {
+            self.change(
+                item.title,
+                move |document| larks::put(document, path, json!(minutes)),
+                cx,
+            );
         }
     }
 

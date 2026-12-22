@@ -1277,8 +1277,12 @@ pub static GROUPS: &[&[Page]] = &[
                 id: "display",
                 title: "Display",
                 icon: Icon::Display,
-                summary: "Brightness, appearance, timeout",
+                summary: "Dark theme, Night Light, brightness",
                 content: Content::Display(&[
+                    lead(&[
+                        item("display.adaptive", "Adaptive brightness", Kind::Opens)
+                            .from(Source::Own),
+                    ]),
                     section(
                         "Lock display",
                         &[
@@ -1291,10 +1295,18 @@ pub static GROUPS: &[&[Page]] = &[
                         ],
                     ),
                     section(
+                        "Appearance",
+                        &[item("display.dark", "Dark theme", Kind::Opens).from(Source::Own)],
+                    ),
+                    section(
                         "Color",
-                        &[item("display.colors", "Colors", Kind::Opens)
-                            .detail("Wallpaper colors, theme style, contrast")
-                            .from(Source::Own)],
+                        &[
+                            item("display.nightlight", "Night Light", Kind::Opens)
+                                .from(Source::Own),
+                            item("display.colors", "Colors", Kind::Opens)
+                                .detail("Wallpaper colors, theme style, contrast")
+                                .from(Source::Own),
+                        ],
                     ),
                     section(
                         "Other display controls",
@@ -2007,9 +2019,125 @@ const fn tuner(key: &'static str, title: &'static str, on: bool, path: &'static 
     item(key, title, Kind::Toggle(on)).larks(path)
 }
 
+/// Android's schedules, and what Larks keeps them as.
+const SCHEDULES: &[&str] = &[
+    "None",
+    "Turns on at custom time",
+    "Turns on from sunset to sunrise",
+];
+const SCHEDULE_WORDS: &[&str] = &["none", "custom", "sun"];
+
 /// Pages not listed on their own, each opened by the row in its parent
 /// whose key is its id: (the parent's id, the page).
 static SUB_PAGES: &[(&str, Page)] = &[
+    // Android's auto_brightness_detail, dark_mode_settings and
+    // night_display_settings.
+    (
+        "display",
+        Page {
+            id: "display.adaptive",
+            title: "Adaptive brightness",
+            icon: Icon::Light,
+            summary: "Brightness from the light around",
+            content: Content::Settings(&[lead(&[
+                item(
+                    "display.adaptive.use",
+                    "Use adaptive brightness",
+                    Kind::Toggle(false),
+                )
+                .detail(
+                    "Your screen brightness adjusts to the light around you. \
+                     Move the slider to help it learn what you prefer.",
+                )
+                .larks("display.adaptiveBrightness"),
+                item(
+                    "display.adaptive.oneshot",
+                    "One shot auto-brightness",
+                    Kind::Toggle(false),
+                )
+                .detail("Only adjust at the moment the screen turns on")
+                .larks("display.adaptiveOneShot")
+                .only("display.adaptive.use", &[1]),
+            ])]),
+        },
+    ),
+    (
+        "display",
+        Page {
+            id: "display.dark",
+            title: "Dark theme",
+            icon: Icon::Moon,
+            summary: "Dark background, schedule",
+            content: Content::Settings(&[
+                lead(&[item(
+                    "display.dark.use",
+                    "Use dark theme",
+                    Kind::Toggle(true),
+                )
+                .detail(
+                    "A black background helps keep your battery alive longer. \
+                     Schedules wait to switch until your screen is off.",
+                )
+                .from(Source::Own)]),
+                section(
+                    "Timing",
+                    &[
+                        item("display.dark.schedule", "Schedule", Kind::Choice(SCHEDULES, 0))
+                            .from(Source::Words("display.darkSchedule", SCHEDULE_WORDS)),
+                        item("display.dark.start", "Start time", Kind::Opens)
+                            .from(Source::Own)
+                            .only("display.dark.schedule", &[1]),
+                        item("display.dark.end", "End time", Kind::Opens)
+                            .from(Source::Own)
+                            .only("display.dark.schedule", &[1]),
+                    ],
+                ),
+            ]),
+        },
+    ),
+    (
+        "display",
+        Page {
+            id: "display.nightlight",
+            title: "Night Light",
+            icon: Icon::Moon,
+            summary: "Warmer colors at night",
+            content: Content::Settings(&[
+                lead(&[
+                    item(
+                        "display.nightlight.use",
+                        "Use Night Light",
+                        Kind::Toggle(false),
+                    )
+                    .detail(
+                        "Tints your screen amber. This makes it easier to look at your \
+                         screen in dim light, and may help you fall asleep.",
+                    )
+                    .larks("display.nightLight"),
+                    item("display.nightlight.intensity", "Intensity", Kind::Slider(0.829))
+                        .from(Source::Range("display.nightLightIntensity", 0.0, 1.0))
+                        .only("display.nightlight.use", &[1]),
+                ]),
+                section(
+                    "Timing",
+                    &[
+                        item(
+                            "display.nightlight.schedule",
+                            "Schedule",
+                            Kind::Choice(SCHEDULES, 0),
+                        )
+                        .from(Source::Words("display.nightLightSchedule", SCHEDULE_WORDS)),
+                        item("display.nightlight.start", "Start time", Kind::Opens)
+                            .from(Source::Own)
+                            .only("display.nightlight.schedule", &[1]),
+                        item("display.nightlight.end", "End time", Kind::Opens)
+                            .from(Source::Own)
+                            .only("display.nightlight.schedule", &[1]),
+                    ],
+                ),
+            ]),
+        },
+    ),
     (
         "notifications",
         Page {
