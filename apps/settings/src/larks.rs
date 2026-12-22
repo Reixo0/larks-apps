@@ -85,6 +85,54 @@ pub fn internal(name: &str) -> bool {
         .any(|prefix| name.starts_with(prefix))
 }
 
+/// A kind of sound with a volume of its own, as Larks names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Media,
+    Call,
+    Ringtone,
+    Notification,
+    Alarm,
+}
+
+impl Role {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Media => "media",
+            Self::Call => "call",
+            Self::Ringtone => "ringtone",
+            Self::Notification => "notification",
+            Self::Alarm => "alarm",
+        }
+    }
+
+    fn from_word(word: &str) -> Option<Self> {
+        [
+            Self::Media,
+            Self::Call,
+            Self::Ringtone,
+            Self::Notification,
+            Self::Alarm,
+        ]
+        .into_iter()
+        .find(|role| role.word() == word)
+    }
+
+    /// Whether the ringer mode silences it.
+    pub fn rings(self) -> bool {
+        matches!(self, Self::Ringtone | Self::Notification)
+    }
+}
+
+/// An output media can play on.
+#[derive(Clone, Debug)]
+pub struct Speaker {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub available: bool,
+}
+
 /// What Larks's settings document says about the display.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Prefs {
@@ -270,24 +318,63 @@ impl Link {
             .ok_or_else(|| Refusal("Larks did not say its version".to_owned()))
     }
 
-    /// The media volume, 0 to 1. Answered with Larks's level rather than
-    /// asked of PipeWire, as the shade's slider is.
-    pub async fn volume(&self) -> Result<f32, Refusal> {
-        let audio = self.call("audio.get", None).await?;
-        audio["level"]
-            .as_f64()
-            .map(|level| (level as f32).clamp(0.0, 1.0))
-            .ok_or_else(|| Refusal("Larks has no volume".to_owned()))
+    /// Each kind of sound's own volume, 0 to 1. Answered with Larks's levels
+    /// rather than asked of PipeWire, as the volume panel's sliders are.
+    /// Without a volume per kind, only media's, which is then the output's.
+    pub async fn role_levels(&self) -> Result<Vec<(Role, f32)>, Refusal> {
+        let level = |value: &Value| {
+            value["level"]
+                .as_f64()
+                .map(|level| (level as f32).clamp(0.0, 1.0))
+        };
+        let answer = self.call("audio.roles.get", None).await?;
+        let mut levels = Vec::new();
+        for each in answer["roles"].as_array().into_iter().flatten() {
+            if let (Some(role), Some(level)) =
+                (each["role"].as_str().and_then(Role::from_word), level(each))
+            {
+                levels.push((role, level));
+            }
+        }
+        if levels.is_empty() {
+            let audio = self.call("audio.get", None).await?;
+            levels.extend(level(&audio).map(|level| (Role::Media, level)));
+        }
+        Ok(levels)
     }
 
-    /// Sets the media volume; `serial` tells this request's answer apart.
-    pub async fn set_volume(&self, percent: u8, serial: u32) -> Result<(), Refusal> {
+    pub async fn set_role_level(&self, role: Role, percent: u8) -> Result<(), Refusal> {
         self.call(
-            "audio.set",
-            Some(json!({"percent": percent, "request_serial": serial})),
+            "audio.role.set",
+            Some(json!({"role": role.word(), "percent": percent})),
         )
         .await
         .map(drop)
+    }
+
+    /// The outputs media can play on.
+    pub async fn speakers(&self) -> Result<Vec<Speaker>, Refusal> {
+        let answer = self.call("audio.devices.get", None).await?;
+        Ok(answer["devices"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|device| {
+                let id = device["name"].as_str()?.to_owned();
+                Some(Speaker {
+                    name: device["description"].as_str().unwrap_or(&id).to_owned(),
+                    id,
+                    active: device["active"] == true,
+                    available: device["available"] == true,
+                })
+            })
+            .collect())
+    }
+
+    pub async fn play_to(&self, speaker: &str) -> Result<(), Refusal> {
+        self.call("audio.device.set", Some(json!({"name": speaker})))
+            .await
+            .map(drop)
     }
 
     /// Changes Larks's settings document with `edit`, again on a fresh copy
@@ -519,7 +606,8 @@ fn reads_larks() {
             .ok()
             .unwrap();
         println!("{:#?}", Prefs::of(&document(&first).ok().unwrap()));
-        println!("volume {:?}", link.volume().await.ok());
+        println!("volumes {:?}", link.role_levels().await.ok());
+        println!("speakers {:?}", link.speakers().await.ok());
     });
 }
 

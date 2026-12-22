@@ -15,7 +15,7 @@ use gpui::{
 
 use super::parts::{ROW_GAP, ROW_PAD, TILE};
 use super::{Layer, OnPick, Settings};
-use crate::catalog::{Item, Kind, Section};
+use crate::catalog::{Item, Kind, Section, Source};
 
 /// A setting that cannot be changed is drawn at this opacity.
 pub(super) const FAINT: f32 = 0.5;
@@ -24,9 +24,11 @@ pub(super) const FAINT: f32 = 0.5;
 /// go.
 pub(super) type OnSlide = Rc<dyn Fn(&mut Settings, f32, bool, &mut Context<Settings>)>;
 
-/// A slider's knob, in dp; the track runs between its centre's ends.
-const KNOB: f32 = 24.0;
-const TRACK: f32 = 6.0;
+/// The slider's grip, and the clear space beside it.
+const GRIP: f32 = 4.0;
+const GRIP_HEIGHT: f32 = 44.0;
+const GRIP_GAP: f32 = 6.0;
+const TRACK: f32 = 16.0;
 
 impl Settings {
     /// The page's parts, top to bottom: each section's title, then its
@@ -39,6 +41,10 @@ impl Settings {
     ) -> Vec<Div> {
         let mut parts = Vec::new();
         for section in sections {
+            // Every row waits for another's option: no title over nothing.
+            if section.pending.is_none() && !section.items.iter().any(|item| self.applies(item)) {
+                continue;
+            }
             if let Some(title) = section.title {
                 parts.push(self.chip_row(title));
             }
@@ -231,7 +237,10 @@ impl Settings {
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let changes = item.source.changes();
+        let changes = match item.source {
+            Source::Volume(role) => self.role_live(role),
+            source => source.changes(),
+        };
         let live = layer.live() && changes;
         let palette = &self.look.palette;
         let detail = self.detail(item);
@@ -323,38 +332,60 @@ impl Settings {
         cx: &mut Context<Self>,
         slide: OnSlide,
     ) -> Div {
+        // Material's: the grip stands clear of the track on both sides, and
+        // thins while it is held. The corners by it are nearly square.
+        let grip = if self.sliding == Some(key) { 2. } else { GRIP };
+        let top = dp((TOUCH - TRACK) / 2.);
+        let (outer, inner) = (dp(TRACK / 2.), dp(2.));
+        let accent = solid(self.look.accent);
         let travel = div()
             .absolute()
             .top_0()
             .bottom_0()
-            .left(dp(KNOB / 2.))
-            .right(dp(KNOB / 2.))
+            .left(dp(GRIP / 2.))
+            .right(dp(GRIP / 2.))
             .child(
                 div()
                     .absolute()
                     .left_0()
-                    .right_0()
-                    .top(dp((TOUCH - TRACK) / 2.))
+                    .top(top)
                     .h(dp(TRACK))
-                    .rounded_full()
-                    .bg(control_fill(&self.look))
+                    .w(relative(level))
+                    .pr(dp(GRIP / 2. + GRIP_GAP))
                     .child(
                         div()
-                            .h_full()
-                            .w(relative(level))
-                            .rounded_full()
-                            .bg(solid(self.look.accent)),
+                            .size_full()
+                            .rounded_l(outer)
+                            .rounded_r(inner)
+                            .bg(accent),
                     ),
             )
             .child(
                 div()
                     .absolute()
                     .left(relative(level))
-                    .ml(-dp(KNOB / 2.))
-                    .top(dp((TOUCH - KNOB) / 2.))
-                    .size(dp(KNOB))
+                    .right_0()
+                    .top(top)
+                    .h(dp(TRACK))
+                    .pl(dp(GRIP / 2. + GRIP_GAP))
+                    .child(
+                        div()
+                            .size_full()
+                            .rounded_l(inner)
+                            .rounded_r(outer)
+                            .bg(solid(self.look.palette.track)),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(relative(level))
+                    .ml(-dp(grip / 2.))
+                    .top(dp((TOUCH - GRIP_HEIGHT) / 2.))
+                    .w(dp(grip))
+                    .h(dp(GRIP_HEIGHT))
                     .rounded_full()
-                    .bg(solid(self.look.accent)),
+                    .bg(accent),
             );
         let slider = div().relative().h(dp(TOUCH)).child(travel);
         if !live {
@@ -365,7 +396,7 @@ impl Settings {
             canvas(
                 |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 move |bounds, hitbox, window, _| {
-                    let pad = dp(KNOB / 2.);
+                    let pad = dp(GRIP / 2.);
                     let level_at =
                         move |x: Pixels| (x - bounds.left() - pad) / (bounds.size.width - pad * 2.);
                     let touch_view = view.clone();

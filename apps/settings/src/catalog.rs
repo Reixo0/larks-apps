@@ -2,12 +2,15 @@
 //! settings on each page, in sections. Wi-Fi, the mobile network,
 //! Bluetooth, the display and the battery are real and have screens of
 //! their own. A setting on a page says where its value lives (`Source`):
-//! in Larks's settings document, in Larks's volume, worked out by
+//! in Larks's settings document, in Larks's volumes, worked out by
 //! Settings itself, or made up for now, kept by the app (`values`) and
 //! reaching nothing on the phone.
 
+use larks_look::sounds;
 use larks_look_gpui::Icon;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::larks::Role;
 
 pub struct Page {
     /// For `settings <page>`, and the start of its items' keys.
@@ -35,9 +38,9 @@ pub enum Content {
     /// WireGuard and VPN profiles, through NetworkManager.
     Vpn,
     /// The battery, through UPower.
-    Battery,
+    Battery(&'static [Section]),
     /// The display, through larksd.
-    Display,
+    Display(&'static [Section]),
     /// The RGB lights, through their LEDs. Listed only on a phone with them.
     Lights,
     /// What the game mode slider does, for nx809j-slider. Listed only with
@@ -114,10 +117,12 @@ pub enum Source {
     Numbers(&'static str, &'static [i64]),
     /// A colour in Larks's document, kept as the whole number 0xAARRGGBB.
     Color(&'static str),
-    /// The media volume, through Larks.
-    Volume,
-    /// Faint, showing the media volume: the phone has one volume for now.
-    SameAsVolume,
+    /// A kind of sound's volume, through Larks.
+    Volume(Role),
+    /// A sound picked on a screen of its own.
+    Sound(sounds::Kind),
+    /// A row that leads to the page with this id, listed elsewhere.
+    Page(&'static str),
     /// Worked out by Settings by the item's key: the screen lock, the
     /// lock's delay, the accent, the wallpaper.
     Own,
@@ -126,7 +131,7 @@ pub enum Source {
 impl Source {
     /// Whether the row can be changed.
     pub fn changes(self) -> bool {
-        !matches!(self, Source::Fixed | Source::SameAsVolume)
+        !matches!(self, Source::Fixed)
     }
 }
 
@@ -206,13 +211,6 @@ const fn lead(items: &'static [Item]) -> Section {
         title: None,
         items,
         pending: None,
-    }
-}
-
-impl Section {
-    const fn pending(mut self, said: &'static str) -> Self {
-        self.pending = Some(said);
-        self
     }
 }
 
@@ -1076,19 +1074,22 @@ pub static GROUPS: &[&[Page]] = &[
                         ],
                     ),
                     section(
-                        "Recently sent",
+                        "General",
                         &[
                             item(
-                                "notifications.messages",
-                                "Messages",
-                                Kind::Info("2 min ago"),
+                                "notifications.dots",
+                                "Notification dot on app icon",
+                                Kind::Toggle(true),
                             )
-                            .icon(Icon::Message),
-                            item("notifications.calls", "Calls", Kind::Info("1 h ago"))
-                                .icon(Icon::Phone),
+                            .larks("home.notificationDots"),
+                            item("notifications.count", "Notification count", Kind::Toggle(false))
+                                .detail("In the status bar")
+                                .larks("statusBar.notificationCount"),
+                            item("notifications.edgelight", "Edge light", Kind::Opens)
+                                .detail("Light the screen's edge when a notification arrives")
+                                .from(Source::Page("lockscreen.edgelight")),
                         ],
-                    )
-                    .pending("Not available yet"),
+                    ),
                 ]),
             },
             Page {
@@ -1097,14 +1098,52 @@ pub static GROUPS: &[&[Page]] = &[
                 icon: Icon::Speaker,
                 summary: "Volume, ringtone, vibration",
                 content: Content::Settings(&[
+                    lead(&[item("sound.output", "Play media to", Kind::Opens).from(Source::Own)]),
                     section(
                         "Volume",
                         &[
-                            item("sound.media", "Media", Kind::Slider(0.5)).from(Source::Volume),
-                            item("sound.ring", "Ring", Kind::Slider(0.7))
-                                .from(Source::SameAsVolume),
-                            item("sound.alarm", "Alarms", Kind::Slider(0.8))
-                                .from(Source::SameAsVolume),
+                            item("sound.media", "Media volume", Kind::Slider(0.0))
+                                .from(Source::Volume(Role::Media)),
+                            item("sound.call", "Call volume", Kind::Slider(0.0))
+                                .from(Source::Volume(Role::Call)),
+                            item("sound.ring", "Ring volume", Kind::Slider(0.0))
+                                .from(Source::Volume(Role::Ringtone)),
+                            item(
+                                "sound.notificationvolume",
+                                "Notification volume",
+                                Kind::Slider(0.0),
+                            )
+                            .from(Source::Volume(Role::Notification)),
+                            item("sound.alarm", "Alarm volume", Kind::Slider(0.0))
+                                .from(Source::Volume(Role::Alarm)),
+                            item(
+                                "sound.ringer",
+                                "Ringer mode",
+                                Kind::Segmented(&["Ring", "Vibrate", "Silent"], 0),
+                            )
+                            .from(Source::Words(
+                                "sound.ringerMode",
+                                &["normal", "vibrate", "silent"],
+                            )),
+                        ],
+                    ),
+                    section(
+                        "Sounds and vibration",
+                        &[
+                            item("sound.vibration", "Vibration and haptics", Kind::Opens),
+                            item("sound.ringtone", "Phone ringtone", Kind::Opens)
+                                .from(Source::Sound(sounds::Kind::Ringtone)),
+                            item(
+                                "sound.notification",
+                                "Default notification sound",
+                                Kind::Opens,
+                            )
+                            .from(Source::Sound(sounds::Kind::Notification)),
+                        ],
+                    ),
+                    section(
+                        "Audio",
+                        &[
                             item(
                                 "sound.alarmOutput",
                                 "Alarm output",
@@ -1113,7 +1152,6 @@ pub static GROUPS: &[&[Page]] = &[
                                     0,
                                 ),
                             )
-                            .detail("Where alarms play when headphones are connected")
                             .from(Source::Words(
                                 "sound.alarmOutput",
                                 &["both", "speaker", "output"],
@@ -1124,25 +1162,20 @@ pub static GROUPS: &[&[Page]] = &[
                         ],
                     ),
                     section(
-                        "Calls",
+                        "System sounds",
                         &[
+                            item("sound.dialtones", "Dial pad tones", Kind::Toggle(true))
+                                .larks("sound.dialTones"),
+                            item("sound.lock", "Screen locking sound", Kind::Toggle(true))
+                                .larks("sound.lockSounds"),
                             item(
-                                "sound.ringtone",
-                                "Ringtone",
-                                Kind::Choice(&["Larks", "Glass", "Pulse", "Morning", "Silent"], 0),
+                                "sound.charging",
+                                "Charging sounds and vibration",
+                                Kind::Toggle(true),
                             )
-                            .fixed(),
-                            item("sound.vibrate", "Vibrate for calls", Kind::Toggle(true))
-                                .icon(Icon::Vibrate)
-                                .fixed(),
-                        ],
-                    ),
-                    section(
-                        "Feedback",
-                        &[
-                            item("sound.touch", "Touch sounds", Kind::Toggle(false)).fixed(),
-                            item("sound.keys", "Keyboard vibration", Kind::Toggle(true))
-                                .larks("sound.keyboardVibration"),
+                            .larks("sound.chargingSounds"),
+                            item("sound.screenshot", "Screenshot sound", Kind::Toggle(true))
+                                .larks("sound.screenshotSound"),
                         ],
                     ),
                 ]),
@@ -1152,7 +1185,41 @@ pub static GROUPS: &[&[Page]] = &[
                 title: "Display",
                 icon: Icon::Display,
                 summary: "Brightness, appearance, timeout",
-                content: Content::Display,
+                content: Content::Display(&[
+                    section(
+                        "Lock display",
+                        &[
+                            item("display.lockscreen", "Lock screen", Kind::Opens)
+                                .detail("Clock, shortcuts, media")
+                                .from(Source::Page("lockscreen")),
+                            item("display.aod", "Always-on display", Kind::Toggle(false))
+                                .detail("Show time, date and notifications while the screen is off")
+                                .larks("lockScreen.alwaysOnDisplay"),
+                        ],
+                    ),
+                    section(
+                        "Color",
+                        &[item("display.colors", "Colors", Kind::Opens)
+                            .detail("Wallpaper colors, theme style, contrast")
+                            .from(Source::Own)],
+                    ),
+                    section(
+                        "Other display controls",
+                        &[
+                            item("display.rotate", "Auto-rotate screen", Kind::Toggle(false))
+                                .from(Source::Own),
+                            item(
+                                "display.blurs",
+                                "Allow window-level blurs",
+                                Kind::Toggle(true),
+                            )
+                            .larks("home.windowBlurs"),
+                            item("display.sleep", "Tap to sleep", Kind::Toggle(false))
+                                .detail("Double-tap on the status bar or lockscreen to turn off the display")
+                                .larks("statusBar.tapToSleep"),
+                        ],
+                    ),
+                ]),
             },
             Page {
                 id: "style",
@@ -1504,7 +1571,20 @@ pub static GROUPS: &[&[Page]] = &[
                 title: "Battery",
                 icon: Icon::Battery,
                 summary: "Level, health",
-                content: Content::Battery,
+                content: Content::Battery(&[section(
+                    "Status bar",
+                    &[
+                        item(
+                            "battery.percent",
+                            "Battery percentage",
+                            Kind::Choice(&["Hidden", "Inside the icon", "Next to the icon"], 0),
+                        )
+                        .from(Source::Numbers("statusBar.batteryPercent", &[0, 1, 2])),
+                        item("battery.lockscreen", "Charging stats", Kind::Toggle(true))
+                            .detail("On the lock screen")
+                            .larks("lockScreen.chargingStats"),
+                    ],
+                )]),
             },
             Page {
                 id: "system",
@@ -1686,9 +1766,13 @@ pub static GROUPS: &[&[Page]] = &[
                     section(
                         "Lock screen",
                         &[
-                            item("security.aod", "Always show the clock", Kind::Toggle(false))
+                            item("security.notifications", "Notifications on lock screen", Kind::Opens)
+                                .from(Source::Page("notifications")),
+                            item("security.aod", "Always-on display", Kind::Toggle(false))
                                 .detail("Uses a little more battery")
-                                .fixed(),
+                                .larks("lockScreen.alwaysOnDisplay"),
+                            item("security.lockscreen", "More lock screen settings", Kind::Opens)
+                                .from(Source::Page("lockscreen")),
                         ],
                     ),
                 ]),
@@ -1833,6 +1917,132 @@ const fn tuner(key: &'static str, title: &'static str, on: bool, path: &'static 
 /// Pages not listed on their own, each opened by the row in its parent
 /// whose key is its id: (the parent's id, the page).
 static SUB_PAGES: &[(&str, Page)] = &[
+    (
+        "sound",
+        Page {
+            id: "sound.vibration",
+            title: "Vibration and haptics",
+            icon: Icon::Vibrate,
+            summary: "Calls, notifications, touch",
+            content: Content::Settings(&[
+                lead(&[
+                    item(
+                        "sound.vibration.use",
+                        "Use vibration and haptics",
+                        Kind::Toggle(true),
+                    )
+                    .larks("sound.vibration"),
+                ]),
+                section(
+                    "Calls",
+                    &[
+                        item("sound.vibration.ring", "Ring vibration", Kind::Toggle(true))
+                            .larks("sound.ringVibration")
+                            .only("sound.vibration.use", &[1]),
+                        item(
+                            "sound.vibration.pattern",
+                            "Ringtone vibration pattern",
+                            Kind::Choice(
+                                &[
+                                    "Dzzz-dzzz",
+                                    "Dzzz-da",
+                                    "Mm-mm-mm",
+                                    "Da-da-dzzz",
+                                    "Da-dzzz-da",
+                                    "Custom",
+                                ],
+                                0,
+                            ),
+                        )
+                        .from(Source::Words(
+                            "sound.ringPattern",
+                            &[
+                                "dzzz-dzzz",
+                                "dzzz-da",
+                                "mm-mm-mm",
+                                "da-da-dzzz",
+                                "da-dzzz-da",
+                                "custom",
+                            ],
+                        ))
+                        .only("sound.vibration.ring", &[1]),
+                        item(
+                            "sound.vibration.custom1",
+                            "First vibration",
+                            Kind::Slider(0.0),
+                        )
+                        .from(Source::Range("sound.ringCustom1", 0.0, 1000.0))
+                        .only("sound.vibration.pattern", &[5]),
+                        item(
+                            "sound.vibration.custom2",
+                            "Second vibration",
+                            Kind::Slider(0.8),
+                        )
+                        .from(Source::Range("sound.ringCustom2", 0.0, 1000.0))
+                        .only("sound.vibration.pattern", &[5]),
+                        item(
+                            "sound.vibration.custom3",
+                            "Third vibration",
+                            Kind::Slider(0.8),
+                        )
+                        .from(Source::Range("sound.ringCustom3", 0.0, 1000.0))
+                        .only("sound.vibration.pattern", &[5]),
+                    ],
+                ),
+                section(
+                    "Notifications",
+                    &[item(
+                        "sound.vibration.notifications",
+                        "Notification vibration",
+                        Kind::Toggle(true),
+                    )
+                    .larks("sound.notificationVibrate")
+                    .only("sound.vibration.use", &[1])],
+                ),
+                section(
+                    "Interactive haptics",
+                    &[
+                        item("sound.vibration.touch", "Touch feedback", Kind::Toggle(true))
+                            .larks("sound.touchVibration")
+                            .only("sound.vibration.use", &[1]),
+                        item(
+                            "sound.vibration.keyboard",
+                            "Keyboard vibration",
+                            Kind::Toggle(true),
+                        )
+                        .larks("sound.keyboardVibration")
+                        .only("sound.vibration.use", &[1]),
+                    ],
+                ),
+                section(
+                    "During calls",
+                    &[
+                        item(
+                            "sound.vibration.connect",
+                            "Vibrate on connect",
+                            Kind::Toggle(false),
+                        )
+                        .larks("sound.vibrateOnConnect")
+                        .only("sound.vibration.use", &[1]),
+                        item(
+                            "sound.vibration.waiting",
+                            "Vibrate on call waiting",
+                            Kind::Toggle(false),
+                        )
+                        .larks("sound.vibrateOnCallWaiting")
+                        .only("sound.vibration.use", &[1]),
+                        item(
+                            "sound.vibration.disconnect",
+                            "Vibrate on disconnect",
+                            Kind::Toggle(false),
+                        )
+                        .larks("sound.vibrateOnDisconnect")
+                        .only("sound.vibration.use", &[1]),
+                    ],
+                ),
+            ]),
+        },
+    ),
     (
         "language",
         Page {
@@ -2751,6 +2961,7 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
     match key {
         _ if key.starts_with("statusbar.pad") => Some((low, high, 1.0, "dp")),
         "dock.radius" => Some((low, high, 1.0, "dp")),
+        _ if key.starts_with("sound.vibration.custom") => Some((low, high, 100.0, "ms")),
         "statusbar.traffic.threshold" => Some((low, high, 10.0, "KB/s")),
         "statusbar.traffic.interval" => Some((low, high, 1.0, "seconds")),
         "statusbar.batterybar.thickness" => Some((low, high, 1.0, "dp")),
@@ -2862,6 +3073,8 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Drawer(sections)
             | Content::Apps(sections)
             | Content::Android(sections)
+            | Content::Battery(sections)
+            | Content::Display(sections)
             | Content::Monitor(sections) => sections,
             Content::Pages(_)
             | Content::Wifi
@@ -2869,8 +3082,6 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Bluetooth
             | Content::Hotspot
             | Content::Vpn
-            | Content::Battery
-            | Content::Display
             | Content::Lights
             | Content::Slider
             | Content::KeyboardLanguages

@@ -56,7 +56,7 @@ impl Settings {
                 Content::Bluetooth => self.bluetooth_summary(),
                 Content::Hotspot => self.hotspot_summary(),
                 Content::Vpn => self.vpn_summary(),
-                Content::Battery => self.battery_summary(),
+                Content::Battery(_) => self.battery_summary(),
                 Content::About => self.about_summary(),
                 Content::Storage => self.storage_summary(),
                 Content::Android(_) => Some(self.android_summary()),
@@ -67,7 +67,7 @@ impl Settings {
                 | Content::Privacy(_)
                 | Content::Drawer(_)
                 | Content::Apps(_)
-                | Content::Display
+                | Content::Display(_)
                 | Content::Lights
                 | Content::Slider
                 | Content::KeyboardLanguages

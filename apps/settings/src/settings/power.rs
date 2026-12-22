@@ -10,11 +10,17 @@ use gpui::{Context, Div, SharedString, prelude::*};
 
 use super::{Layer, Settings};
 use crate::battery::{Battery, Charge};
+use crate::catalog::Section;
 
 impl Settings {
     /// The Battery page's islands, top to bottom: the level, then the
     /// battery's details.
-    pub(super) fn battery_page(&self, _layer: Layer, _cx: &mut Context<Self>) -> Vec<Div> {
+    pub(super) fn battery_page(
+        &self,
+        sections: &'static [Section],
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
         let power = &self.power;
         if !power.read {
             return Vec::new();
@@ -68,6 +74,7 @@ impl Settings {
                 }),
             );
         }
+        parts.extend(self.page(sections, layer, cx));
         parts
     }
 

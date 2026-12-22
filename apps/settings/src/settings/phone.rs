@@ -55,6 +55,9 @@ impl Settings {
                 },
             ));
         }
+        if let Some(status) = self.mobile_summary() {
+            phone.push(("SIM status", status.to_string()));
+        }
         let rows = std::iter::once(None).chain(phone.into_iter().map(Some));
         let rows: Vec<_> = rows.collect();
         parts.push(self.chip_row("This phone"));
@@ -142,6 +145,14 @@ impl Settings {
             ));
         }
         let mut identifiers: Vec<(&str, String)> = Vec::new();
+        for address in &facts.addresses {
+            let title = if address.contains(':') {
+                "IPv6 address"
+            } else {
+                "IP address"
+            };
+            identifiers.push((title, address.clone()));
+        }
         if let Some(wifi) = &facts.wifi {
             identifiers.push(("Wi-Fi address", wifi.clone()));
         }

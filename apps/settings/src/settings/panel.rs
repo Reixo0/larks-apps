@@ -10,6 +10,7 @@ use larks_look_gpui::{Icon, island};
 use gpui::{Context, Div, SharedString, Window, prelude::*};
 
 use super::{Dialog, Layer, Settings};
+use crate::catalog::Section;
 use crate::larks::{self, Output};
 
 /// The slider's key while the finger holds it.
@@ -28,7 +29,12 @@ const SCREEN_OFF: [Option<u32>; 7] = [
 impl Settings {
     /// The Display page's islands, top to bottom: brightness, appearance,
     /// then the screen's timeout and refresh rate.
-    pub(super) fn display_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+    pub(super) fn display_page(
+        &self,
+        sections: &'static [Section],
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
         let display = &self.larks;
         if !display.read {
             return Vec::new();
@@ -97,6 +103,7 @@ impl Settings {
                     .child(self.live(rate, live, cx, |this, _, cx| this.choose_rate(cx)));
         }
         parts.push(screen);
+        parts.extend(self.page(sections, layer, cx));
         parts
     }
 

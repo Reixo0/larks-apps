@@ -497,9 +497,9 @@ impl Settings {
             .w(dp(52.))
             .h(dp(32.))
             .rounded_full()
-            .bg(mix(palette.canvas, accent))
+            .bg(mix(palette.control, accent))
             .border(dp(2.))
-            .border_color(mix(palette.secondary, accent))
+            .border_color(mix(palette.outline, accent))
             .child(
                 div()
                     .absolute()
@@ -510,8 +510,8 @@ impl Settings {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(mix(palette.secondary, self.look.on_accent))
-                    .child(icon(glyph, dp(16.), mix(palette.canvas, accent))),
+                    .bg(mix(palette.outline, self.look.on_accent))
+                    .child(icon(glyph, dp(16.), mix(palette.control, accent))),
             )
     }
 

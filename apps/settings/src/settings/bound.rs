@@ -1,12 +1,11 @@
 //! The settings on the made-up and Larks-backed pages, where their values
-//! live (`catalog::Source`): reading each for its row and changing it, the
-//! media volume, and the settings Settings works out itself: the screen
-//! lock, the lock's delay and the accent.
+//! live (`catalog::Source`): reading each for its row and changing it, and
+//! the settings Settings works out itself: the screen lock, the lock's delay
+//! and the accent.
 
 use larks_look::words::fill;
 use larks_look_gpui::say;
 use std::rc::Rc;
-use std::time::Duration;
 
 use gpui::{AppContext, Context, Focusable, SharedString, Window};
 use serde_json::{Value, json};
@@ -17,9 +16,6 @@ use crate::larks::{self, Refusal};
 use crate::fingerprint::{self, Opened};
 use crate::lock::{self, Outcome};
 use crate::wallpaper;
-
-/// The media slider's key while the finger holds it.
-const MEDIA: &str = "sound.media";
 
 impl Settings {
     /// The value at `path` in Larks's document, when it is there.
@@ -53,7 +49,7 @@ impl Settings {
                 .map_or(start, |value| {
                     ((value as f32 - low) / (high - low)).clamp(0.0, 1.0)
                 }),
-            Source::Volume | Source::SameAsVolume => self.larks.volume.unwrap_or(0.0),
+            Source::Volume(role) => self.role_level(role),
             Source::Made => self.values.level(item),
             _ => start,
         }
@@ -134,7 +130,16 @@ impl Settings {
                 Some(fingers) => fill("{count} fingers", &[("count", &fingers.to_string())]).into(),
             };
         }
-        if item.key == "style.accent" {
+        if let Source::Sound(kind) = item.source {
+            return self.sound_shown(kind);
+        }
+        if item.key == "sound.output" {
+            return self.speaker_shown();
+        }
+        if let Source::Page(_) = item.source {
+            return item.detail.unwrap_or_default().into();
+        }
+        if item.key == "style.accent" || item.key == "display.colors" {
             return self.colors_summary();
         }
         if item.key == "style.wallpaper" {
@@ -235,7 +240,7 @@ impl Settings {
                     cx.notify();
                 }
             }
-            Source::Volume => self.set_volume(level, cx),
+            Source::Volume(role) => self.set_role_level(role, level, done, cx),
             Source::Made => {
                 self.values.set_unsaved(item, level);
                 if done {
@@ -346,6 +351,18 @@ impl Settings {
             Kind::Opens if item.key == "style.wallpaper" => {
                 self.open(Screen::Wallpapers, window, cx)
             }
+            Kind::Opens if item.key == "display.colors" => {
+                self.open_aside(Screen::Colors, window, cx)
+            }
+            Kind::Opens if let Source::Sound(kind) = item.source => {
+                self.open(Screen::Sounds(kind), window, cx)
+            }
+            Kind::Opens if item.key == "sound.output" => self.choose_speaker(cx),
+            Kind::Opens if let Source::Page(id) = item.source => {
+                if let Some(page) = catalog::page(id) {
+                    self.open_aside(Screen::Page(page), window, cx)
+                }
+            }
             Kind::Opens if item.key == "style.accent" => {
                 self.open(Screen::Colors, window, cx)
             }
@@ -400,76 +417,6 @@ impl Settings {
             }
         })
         .detach();
-    }
-
-    /// Moves the media volume to `level`; Larks follows, one request at a
-    /// time, ending on the last level asked.
-    fn set_volume(&mut self, level: f32, cx: &mut Context<Self>) {
-        self.larks.volume = Some(level);
-        self.larks.volume_wanted = Some((level * 100.0).round() as u8);
-        cx.notify();
-        if self.larks.volume_sending {
-            return;
-        }
-        self.larks.volume_sending = true;
-        let link = self.larks.link.clone();
-        cx.spawn(async move |this, cx| {
-            let mut sent = None;
-            loop {
-                let asked = this
-                    .update(cx, |view, _| {
-                        let wanted = view.larks.volume_wanted;
-                        if wanted.is_none() || wanted == sent {
-                            view.larks.volume_sending = false;
-                            return None;
-                        }
-                        view.larks.volume_serial =
-                            view.larks.volume_serial.wrapping_add(1).max(1);
-                        wanted.map(|percent| (percent, view.larks.volume_serial))
-                    })
-                    .ok()
-                    .flatten();
-                let Some((percent, serial)) = asked else {
-                    return;
-                };
-                if let Err(Refusal(said)) = link.set_volume(percent, serial).await {
-                    eprintln!("settings: setting the volume: {said}");
-                }
-                sent = Some(percent);
-            }
-        })
-        .detach();
-    }
-
-    /// The shade and the volume keys change the volume too, so the Sound
-    /// page reads it again every second.
-    pub(super) fn follow_volume(&mut self, cx: &mut Context<Self>) {
-        if !self.screen.is_page("sound") {
-            self.reading_volume = None;
-            return;
-        }
-        if self.reading_volume.is_some() {
-            return;
-        }
-        self.reading_volume = Some(cx.spawn(async move |this, cx| {
-            loop {
-                let Ok(link) = this.update(cx, |view, _| view.larks.link.clone()) else {
-                    return;
-                };
-                let volume = link.volume().await.ok();
-                let taken = this.update(cx, |view, cx| {
-                    // The finger's level stands until it lets go.
-                    if view.sliding != Some(MEDIA) && !view.larks.volume_sending {
-                        view.larks.volume = volume;
-                        cx.notify();
-                    }
-                });
-                if taken.is_err() {
-                    return;
-                }
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-            }
-        }));
     }
 
     /// Reads the lock PIN's length and the enrolled fingers.

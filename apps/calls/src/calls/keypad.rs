@@ -157,6 +157,7 @@ impl Calls {
         if self.typed.len() < LONGEST {
             self.typed.push(key);
         }
+        play_tone(key, cx);
         cx.notify();
     }
 
@@ -528,4 +529,16 @@ mod tests {
         assert_eq!(within("+44 7700 900123", "0090"), Some(6..11));
         assert_eq!(within("+44 7700 900123", "555"), None);
     }
+}
+
+/// Plays the key's tone away from the window, and reaps its player.
+fn play_tone(key: char, cx: &mut Context<Calls>) {
+    cx.background_spawn(async move {
+        match larks_look::sounds::play_key(key) {
+            Some(Ok(mut player)) => drop(std::thread::spawn(move || player.wait())),
+            Some(Err(error)) => eprintln!("calls: playing a key's tone: {error}"),
+            None => {}
+        }
+    })
+    .detach();
 }

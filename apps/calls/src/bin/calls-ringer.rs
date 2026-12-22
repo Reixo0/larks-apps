@@ -7,6 +7,7 @@
 //! calls-ringer.service. callaudio leaves the sound card on its normal profile
 //! while a call rings here, so the ringtone plays.
 
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,12 +22,11 @@ use wayland_protocols_wlr::output_power_management::v1::client::{
     zwlr_output_power_v1::{Mode, ZwlrOutputPowerV1},
 };
 use larks_contacts::Contacts;
+use larks_look::sounds;
 use std::collections::HashMap;
 use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::proxy::{CacheProperties, PropertyStream};
 use zbus::{Connection, proxy};
-
-const RINGTONE: &str = "/usr/share/sounds/freedesktop/stereo/phone-incoming-call.oga";
 
 #[proxy(
     interface = "org.dmail.Voice1",
@@ -194,6 +194,19 @@ async fn run() -> zbus::Result<()> {
                 let talking = list
                     .iter()
                     .any(|call| matches!(call.3.as_str(), "dialing" | "alerting" | "active" | "held"));
+                let connected = |list: &[Call]| {
+                    list.iter()
+                        .any(|call| matches!(call.3.as_str(), "active" | "held"))
+                };
+                match (connected(&list_now), connected(&list)) {
+                    (false, true) => pulse("vibrateOnConnect", CONNECTED),
+                    (true, false) => pulse("vibrateOnDisconnect", ENDED),
+                    _ => {}
+                }
+                let waits = |list: &[Call]| list.iter().any(|call| call.3 == "waiting");
+                if waits(&list) && !waits(&list_now) {
+                    pulse("vibrateOnCallWaiting", WAITING);
+                }
                 let rang = ringing.is_some();
                 follow(list.clone(), &mut ringing);
                 // Wakes a dark screen; a ringing call is never held to an ear.
@@ -487,16 +500,15 @@ fn follow(calls: Vec<Call>, ringing: &mut Option<Arc<AtomicBool>>) {
         (true, false) => {
             open_calls();
             let stop = Arc::new(AtomicBool::new(false));
-            // Android's ringer mode, set in Larks's volume dialog: silent
-            // neither rings nor vibrates, vibrate only vibrates.
-            let mode = ringer_mode();
-            if mode == "normal" {
+            let ring = sounds::settings().ring();
+            if let Some(file) = ring.sound.clone() {
                 let flag = stop.clone();
-                std::thread::spawn(move || ring(&flag));
+                std::thread::spawn(move || play(&file, &flag));
             }
-            if mode != "silent" {
+            let (steps, length) = ring.steps();
+            if !steps.is_empty() {
                 let flag = stop.clone();
-                std::thread::spawn(move || vibrate(&flag));
+                std::thread::spawn(move || vibrate(&steps, length, &flag));
             }
             *ringing = Some(stop);
         }
@@ -511,37 +523,9 @@ fn follow(calls: Vec<Call>, ringing: &mut Option<Arc<AtomicBool>>) {
 
 /// Plays the ringtone over and over until told to stop, as the Ringtone role
 /// so that it follows the ringtone volume rather than the media one.
-/// `sound.ringerMode` from Larks's settings: "normal", "vibrate" or
-/// "silent"; "normal" when it cannot be read. Only this one key is needed,
-/// so it is looked up in the text rather than parsed.
-fn ringer_mode() -> String {
-    let path = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".config"))
-        })
-        .map(|config| config.join("larks/settings.json"));
-    let text = path
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .unwrap_or_default();
-    let key = "\"ringerMode\"";
-    let value = text.find(key).and_then(|at| {
-        let rest = text[at + key.len()..].trim_start();
-        let rest = rest.strip_prefix(':')?.trim_start().strip_prefix('"')?;
-        Some(rest[..rest.find('"')?].to_owned())
-    });
-    match value.as_deref() {
-        Some(mode @ ("vibrate" | "silent")) => mode.to_owned(),
-        _ => "normal".to_owned(),
-    }
-}
-
-fn ring(stop: &AtomicBool) {
+fn play(file: &Path, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
-        let mut player = match Command::new("pw-play")
-            .args(["--media-role=Ringtone", RINGTONE])
-            .spawn()
-        {
+        let mut player = match sounds::Kind::Ringtone.play(file) {
             Ok(player) => player,
             Err(error) => return eprintln!("calls-ringer: pw-play: {error}"),
         };
@@ -578,23 +562,46 @@ trait Haptics1 {
     fn cancel(&self, effect: u64) -> zbus::Result<()>;
 }
 
-/// Vibrates in Android's default ring pattern, 1 s on and 1 s off, until told
-/// to stop. hapticd plays at most 30 s at a time, so each request is half that
-/// and the next follows as it runs out.
-fn vibrate(stop: &AtomicBool) {
-    const BEATS: u32 = 15;
-    const ON: u32 = 1000;
-    const OFF: u32 = 1000;
+/// EvolutionX's InCallVibrationHandler: a pulse as a call connects, two as
+/// it ends, and a short and a long one as another call waits.
+const CONNECTED: &[(u32, f64)] = &[(100, 1.0)];
+const ENDED: &[(u32, f64)] = &[(50, 1.0), (100, 0.0), (50, 1.0)];
+
+const WAITING: &[(u32, f64)] = &[(200, 1.0), (300, 0.0), (500, 1.0)];
+
+/// Vibrates once with `steps`, when the setting `key` is on.
+fn pulse(key: &'static str, steps: &'static [(u32, f64)]) {
+    std::thread::spawn(move || {
+        let settings = sounds::settings();
+        if !settings.on("vibration", true) || !settings.on(key, false) {
+            return;
+        }
+        let played = zbus::blocking::Connection::system().and_then(|bus| {
+            Haptics1ProxyBlocking::new(&bus)?.play_pattern("", steps)?;
+            // The effect stops when the connection goes.
+            let length: u32 = steps.iter().map(|step| step.0).sum();
+            std::thread::sleep(Duration::from_millis(u64::from(length) + 50));
+            Ok(())
+        });
+        if let Err(error) = played {
+            eprintln!("calls-ringer: vibrating: {error}");
+        }
+    });
+}
+
+/// Vibrates with `steps`, `length` ms long, over and over until told to stop:
+/// hapticd takes at most 30 s at a time, so the next request follows as one
+/// runs out.
+fn vibrate(steps: &[(u32, f64)], length: u32, stop: &AtomicBool) {
     let haptics = zbus::blocking::Connection::system()
         .and_then(|bus| Haptics1ProxyBlocking::new(&bus));
     let haptics = match haptics {
         Ok(haptics) => haptics,
         Err(error) => return eprintln!("calls-ringer: reaching hapticd: {error}"),
     };
-    let steps: Vec<(u32, f64)> = (0..BEATS).flat_map(|_| [(ON, 1.0), (OFF, 0.0)]).collect();
-    let length = Duration::from_millis(u64::from(BEATS * (ON + OFF)));
+    let length = Duration::from_millis(u64::from(length));
     while !stop.load(Ordering::Relaxed) {
-        let effect = match haptics.play_pattern("", &steps) {
+        let effect = match haptics.play_pattern("", steps) {
             Ok(effect) => effect,
             Err(error) => return eprintln!("calls-ringer: vibrating: {error}"),
         };

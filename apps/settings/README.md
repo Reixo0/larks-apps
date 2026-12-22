@@ -173,9 +173,13 @@ where its value lives (`src/settings/bound.rs`):
   the accent, the material and what it takes (glass opacities and frost,
   or blur quality and panel and card opacity), roundness and the lock
   screen's clock and wallpaper.
-- The media volume, through Larks's `audio.get` and `audio.set`, read again
-  every second while the Sound page shows. Ring and Alarms show the same
-  level, faint: the phone has one volume for now.
+- Each kind of sound's volume, through Larks's `audio.roles.get` and
+  `audio.role.set`, read again every second while Sound shows, and where
+  media plays (`audio.devices.get`, `audio.device.set`). The ringtone and the
+  notification sound (`src/settings/sounds.rs`) are picked from
+  `/usr/share/larks/sounds` and the user's `~/Ringtones` and
+  `~/Notifications`; picking one plays it at its volume. Calls' ringer and
+  larksd read them from the `sound` section of Larks's settings.
 - The screen lock: PIN or password, through `larksd --lock-pin` (the
   compositor that started Settings names itself in
   `LARKS_COMPOSITOR_BINARY`). A new PIN has 6 digits, typed twice. The
@@ -224,7 +228,7 @@ where its value lives (`src/settings/bound.rs`):
   `$XDG_STATE_HOME/larks/privacy-seen.json`, what uses each now from
   `$XDG_RUNTIME_DIR/larks/privacy-usage.json`. Without the service the
   switches show faint.
-- Not on the phone yet: the keyboard, default apps, the ringtone, vibrating for calls, touch sounds,
+- Not on the phone yet: the keyboard, default apps,
   always showing the clock and showing letters as you type. They show faint, on
   their values, and cannot be changed. "Recently sent" says it is not
   available yet.

@@ -29,6 +29,8 @@ pub struct Facts {
     pub kernel_built: Option<String>,
     /// The Wi-Fi hardware address.
     pub wifi: Option<String>,
+    /// The addresses the phone reaches the internet from.
+    pub addresses: Vec<String>,
     pub up: Option<Duration>,
 }
 
@@ -50,6 +52,7 @@ pub fn read() -> Facts {
         kernel: text("/proc/sys/kernel/osrelease"),
         kernel_built: kernel_version.as_deref().and_then(built_day),
         wifi: wifi(),
+        addresses: addresses(),
         up: text("/proc/uptime")
             .and_then(|up| up.split_whitespace().next()?.parse::<f64>().ok())
             .map(Duration::from_secs_f64),
@@ -219,6 +222,19 @@ fn wifi() -> Option<String> {
         .iter()
         .find_map(|interface| text(interface.join("address")))
         .map(|address| address.to_uppercase())
+}
+
+/// The IPv4 and IPv6 address of the way out to the internet. Connecting a
+/// UDP socket only picks the route; nothing is sent.
+fn addresses() -> Vec<String> {
+    [("0.0.0.0:0", "192.0.2.1:9"), ("[::]:0", "[2001:db8::1]:9")]
+        .into_iter()
+        .filter_map(|(from, to)| {
+            let socket = std::net::UdpSocket::bind(from).ok()?;
+            socket.connect(to).ok()?;
+            Some(socket.local_addr().ok()?.ip().to_string())
+        })
+        .collect()
 }
 
 /// Memory as phones are sold with it: the kernel keeps some for itself, so

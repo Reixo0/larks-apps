@@ -9,6 +9,7 @@
 //! The language the apps' words are in comes from there too (`words`).
 
 mod watch;
+pub mod sounds;
 pub mod words;
 
 use std::path::PathBuf;
@@ -37,6 +38,10 @@ pub mod palette {
         pub glass: u32,
         pub foreground: u32,
         pub secondary: u32,
+        /// Edge and knob of a switch that is off.
+        pub outline: u32,
+        /// The part of a slider's track past its level.
+        pub track: u32,
         pub separator: u32,
         pub separator_alpha: f32,
         /// Error text, as in a chip that says a message was not sent.
@@ -64,6 +69,8 @@ pub mod palette {
         glass: 0x000000,
         foreground: 0xF2F1EF,
         secondary: 0xBBB9B5,
+        outline: 0x8A8883,
+        track: 0x4A4945,
         separator: 0xB5B2AB,
         separator_alpha: 0x24 as f32 / 255.0,
         error: 0xFF8A80,
@@ -82,6 +89,8 @@ pub mod palette {
         glass: 0xFFFFFF,
         foreground: 0x292825,
         secondary: 0x625F59,
+        outline: 0x85837E,
+        track: 0xD9D7D2,
         separator: 0x625F59,
         separator_alpha: 0.16,
         error: 0xB3261E,
@@ -467,11 +476,17 @@ impl Look {
             glass: color("surface_container_lowest", own.glass),
             foreground: color("on_surface", own.foreground),
             secondary: color("on_surface_variant", own.secondary),
+            outline: color("outline", own.outline),
+            track: color("secondary_container", own.track),
             separator: color("outline_variant", own.separator),
             shadow_alpha: 0.0,
             island_edge_alpha: 0.0,
             ..own
         };
+        // The palette's own pair, unless the accent is another colour.
+        if color("primary", !self.accent) == self.accent {
+            self.on_accent = color("on_primary", self.on_accent);
+        }
         self.accent_text =
             readable_toward(self.accent, self.palette.foreground, self.palette.raised);
         // The same whatever the user's roundness, as on Android.

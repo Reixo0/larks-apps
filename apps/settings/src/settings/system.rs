@@ -82,12 +82,25 @@ impl Settings {
         match item.key {
             "time.auto" => self.clock.as_ref().is_some_and(|clock| clock.network),
             "android.run" => self.installed.larksdroid,
+            "display.rotate" => {
+                self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
+            }
             _ => false,
         }
     }
 
     pub(super) fn own_flip(&mut self, item: &'static Item, cx: &mut Context<Self>) {
         match item.key {
+            // Off holds the screen as it is now: the way it is turned is
+            // Larks's to find, so none is given.
+            "display.rotate" => {
+                let on = !self.own_on(item);
+                self.change(
+                    item.title,
+                    move |document| document["rotationLock"] = serde_json::json!({"enabled": !on}),
+                    cx,
+                );
+            }
             "time.auto" => {
                 let Some(state) = self.clock.as_mut() else {
                     return self.note(tr("The clock does not answer"), cx);

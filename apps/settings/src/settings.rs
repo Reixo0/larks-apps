@@ -28,6 +28,7 @@ mod phone;
 mod power;
 mod privacy;
 mod slider;
+mod sounds;
 mod system;
 mod texts;
 mod theme_colors;
@@ -99,6 +100,8 @@ enum Screen {
     /// The pictures to pick the status bar logo from.
     LogoFiles,
     QsHeaderFiles,
+    /// The ringtones or notification sounds to pick from.
+    Sounds(larks_look::sounds::Kind),
     /// Live camera QR code scanner for importing a WireGuard VPN profile.
     VpnQr,
     /// The fingers that unlock the phone.
@@ -149,6 +152,7 @@ impl PartialEq for Screen {
             (Screen::WallpaperFiles { monitor: a }, Screen::WallpaperFiles { monitor: b }) => {
                 a == b
             }
+            (Screen::Sounds(a), Screen::Sounds(b)) => a == b,
             (Screen::Page(a), Screen::Page(b)) => std::ptr::eq(*a, *b),
             (Screen::Network { id: a, .. }, Screen::Network { id: b, .. }) => a == b,
             (Screen::Device { path: a }, Screen::Device { path: b }) => a == b,
@@ -173,6 +177,7 @@ impl Screen {
             Screen::WallpaperFiles { .. } => "wallpaper-files",
             Screen::LogoFiles => "logo-files",
             Screen::QsHeaderFiles => "qs-header-files",
+            Screen::Sounds(_) => "sounds",
             Screen::VpnQr => "vpn-qr",
             Screen::Fingers => "fingers",
             Screen::Zones => "zones",
@@ -199,7 +204,7 @@ impl Screen {
 
     /// The Display page shows the panel's brightness and refresh rate.
     fn shows_panel(&self) -> bool {
-        matches!(self, Screen::Page(page) if matches!(page.content, Content::Display))
+        matches!(self, Screen::Page(page) if matches!(page.content, Content::Display(_)))
     }
 
     fn shows_mobile(&self) -> bool {
@@ -456,8 +461,7 @@ struct Wifi {
     failed: HashMap<Vec<u8>, &'static str>,
 }
 
-/// Larks as Settings knows it: its settings document, the panel and the
-/// volume.
+/// Larks as Settings knows it: its settings document and the panel.
 struct Larks {
     link: larks::Link,
     /// None while larksd does not answer.
@@ -471,13 +475,6 @@ struct Larks {
     /// it is on its way.
     wanted: Option<u8>,
     sending: bool,
-    /// The media volume, read while the Sound page shows; as for the
-    /// brightness, the level last asked for and whether it is on its way,
-    /// and the last request's serial.
-    volume: Option<f32>,
-    volume_wanted: Option<u8>,
-    volume_sending: bool,
-    volume_serial: u32,
 }
 
 impl Larks {
@@ -685,6 +682,8 @@ pub struct Settings {
     gaming: gaming::State,
     privacy: privacy::State,
     larks: Larks,
+    /// Screens opened from a page they are not in, each with that page.
+    detours: Vec<(Screen, Screen)>,
     lock: Lock,
     fingers: Fingers,
     about: About,
@@ -718,8 +717,7 @@ pub struct Settings {
     _display: Task<()>,
     /// Reading the panel again every second, while the Display page shows.
     reading_panel: Option<Task<()>>,
-    /// Reading the volume again every second, while the Sound page shows.
-    reading_volume: Option<Task<()>>,
+    sounds: sounds::Sounds,
     /// Reading the clock again every second, while Date and time shows.
     reading_clock: Option<Task<()>>,
     /// Reading the data link's traffic every two seconds, while Mobile
@@ -904,6 +902,7 @@ impl Settings {
             gaming: gaming::State::load(),
             privacy: privacy::State::load(),
             _power: cx.spawn(async move |this, cx| Self::follow_power(this, cx).await),
+            detours: Vec::new(),
             larks: Larks {
                 link: larks::Link::new(),
                 document: None,
@@ -912,10 +911,6 @@ impl Settings {
                 brightness: None,
                 wanted: None,
                 sending: false,
-                volume: None,
-                volume_wanted: None,
-                volume_sending: false,
-                volume_serial: 0,
             },
             lock: Lock::default(),
             fingers: Fingers::default(),
@@ -935,7 +930,7 @@ impl Settings {
             theme_colors: theme_colors::ThemeColors::default(),
             _display: cx.spawn(async move |this, cx| Self::follow_display(this, cx).await),
             reading_panel: None,
-            reading_volume: None,
+            sounds: sounds::Sounds::default(),
             reading_clock: None,
             reading_mobile: None,
             _unlocking: Task::ready(()),
@@ -1122,6 +1117,13 @@ impl Settings {
         }
     }
 
+    /// Opens `screen` from a page it is not in; Back returns here.
+    fn open_aside(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
+        let from = self.screen.clone();
+        self.open(screen.clone(), window, cx);
+        self.detours.push((screen, from));
+    }
+
     fn open(&mut self, screen: Screen, window: &mut Window, cx: &mut Context<Self>) {
         self.open_at(screen, false, window, cx);
     }
@@ -1134,6 +1136,9 @@ impl Settings {
         }
         self.dialog = None;
         self.sliding = None;
+        if screen == Screen::Home || self.screen == Screen::Home {
+            self.detours.clear();
+        }
         let leaving = std::mem::replace(&mut self.screen, screen);
         if !back {
             self.scrolls.insert(self.screen.key(), ScrollHandle::new());
@@ -1162,7 +1167,7 @@ impl Settings {
         self.follow_scanning(cx);
         self.follow_looking(cx);
         self.follow_panel(cx);
-        self.follow_volume(cx);
+        self.follow_volumes(cx);
         self.follow_gaming(cx);
         self.follow_clock(cx);
         self.follow_traffic(cx);
@@ -1223,6 +1228,7 @@ impl Settings {
             Screen::WallpaperFiles { .. } | Screen::LogoFiles | Screen::QsHeaderFiles => {
                 self.read_files(None, cx)
             }
+            Screen::Sounds(kind) => self.read_sounds(kind, cx),
             Screen::Page(page) if matches!(page.content, Content::Hotspot) => {
                 self.refresh_hotspot(cx)
             }
@@ -1353,6 +1359,7 @@ impl Settings {
             Screen::QsHeaderFiles => {
                 catalog::sub_page("quicksettings.header").map_or(Screen::Home, Screen::Page)
             }
+            Screen::Sounds(_) => catalog::page("sound").map_or(Screen::Home, Screen::Page),
             Screen::VpnQr => catalog::page("vpn").map_or(Screen::Home, Screen::Page),
             Screen::Fingers => catalog::page("security").map_or(Screen::Home, Screen::Page),
             Screen::Zones => catalog::page("time").map_or(Screen::Home, Screen::Page),
@@ -1383,7 +1390,10 @@ impl Settings {
         } else if self.screen == Screen::Home {
             window.remove_window();
         } else {
-            let parent = Self::parent(&self.screen);
+            let parent = self
+                .detours
+                .pop_if(|(to, _)| *to == self.screen)
+                .map_or_else(|| Self::parent(&self.screen), |(_, from)| from);
             self.open_at(parent, true, window, cx);
         }
     }
@@ -1549,8 +1559,8 @@ impl Settings {
                 Content::Bluetooth => self.bluetooth_page(layer, cx),
                 Content::Hotspot => self.hotspot_page(layer, cx),
                 Content::Vpn => self.vpn_page(layer, cx),
-                Content::Battery => self.battery_page(layer, cx),
-                Content::Display => self.display_page(layer, cx),
+                Content::Battery(sections) => self.battery_page(sections, layer, cx),
+                Content::Display(sections) => self.display_page(sections, layer, cx),
                 Content::Lights => self.lights_page(layer, cx),
                 Content::Slider => self.slider_page(layer, cx),
                 Content::KeyboardLanguages => self.languages_page(layer, cx),
@@ -1574,6 +1584,7 @@ impl Settings {
             Screen::WallpaperFiles { .. } | Screen::LogoFiles | Screen::QsHeaderFiles => {
                 self.files_screen(width, layer, cx)
             }
+            Screen::Sounds(kind) => self.sounds_screen(*kind, layer, cx),
             Screen::VpnQr => self.vpn_qr_screen(layer, cx),
             Screen::Fingers => self.fingers_screen(layer, cx),
             Screen::Zones => self.zones_screen(layer, cx),
@@ -1736,6 +1747,10 @@ impl Settings {
             Screen::MonitorWallpapers => "Monitor wallpaper".into(),
             Screen::WallpaperFiles { .. } | Screen::LogoFiles | Screen::QsHeaderFiles => {
                 "Pick a file".into()
+            }
+            Screen::Sounds(larks_look::sounds::Kind::Ringtone) => "Phone ringtone".into(),
+            Screen::Sounds(larks_look::sounds::Kind::Notification) => {
+                "Default notification sound".into()
             }
             Screen::VpnQr => "Scan QR code".into(),
             Screen::Fingers => "Fingerprint".into(),
