@@ -67,6 +67,7 @@ impl Settings {
                 | Content::Privacy(_)
                 | Content::Drawer(_)
                 | Content::Apps(_)
+                | Content::History(_)
                 | Content::Display(_)
                 | Content::Lights
                 | Content::Slider

@@ -61,6 +61,8 @@ pub enum Content {
     Drawer(&'static [Section]),
     /// Settings in sections, then the apps installed.
     Apps(&'static [Section]),
+    /// Settings in sections, then the notifications of the last day.
+    History(&'static [Section]),
     /// Android through LarksDroid: the switch in sections, then how it runs
     /// and its apps.
     Android(&'static [Section]),
@@ -1048,7 +1050,7 @@ pub static GROUPS: &[&[Page]] = &[
                 id: "notifications",
                 title: "Notifications",
                 icon: Icon::Bell,
-                summary: "Do not disturb, lock screen",
+                summary: "Heads-up, history, lock screen",
                 content: Content::Settings(&[
                     lead(&[
                         item("notifications.dnd", "Do not disturb", Kind::Toggle(false))
@@ -1056,6 +1058,77 @@ pub static GROUPS: &[&[Page]] = &[
                             .icon(Icon::Moon)
                             .larks("notifications.doNotDisturb"),
                     ]),
+                    section(
+                        "Heads-up",
+                        &[
+                            item(
+                                "notifications.headsup",
+                                "Heads-up notifications",
+                                Kind::Toggle(true),
+                            )
+                            .detail("Pop up over apps. Calls and alarms always do")
+                            .larks("notifications.headsUp"),
+                            item(
+                                "notifications.compact",
+                                "Compact heads-up",
+                                Kind::Toggle(false),
+                            )
+                            .detail("One line, without the text or buttons")
+                            .larks("notifications.compactHeadsUp")
+                            .only("notifications.headsup", &[1]),
+                            item(
+                                "notifications.lessboring",
+                                "Less boring heads-up",
+                                Kind::Toggle(false),
+                            )
+                            .detail("Only for calls, alarms and messages")
+                            .larks("notifications.lessBoringHeadsUp")
+                            .only("notifications.headsup", &[1]),
+                            item(
+                                "notifications.timeout",
+                                "Time out",
+                                Kind::Choice(
+                                    &[
+                                        "1 second",
+                                        "2 seconds",
+                                        "3 seconds",
+                                        "4 seconds",
+                                        "5 seconds",
+                                        "6 seconds",
+                                        "7 seconds",
+                                        "8 seconds",
+                                        "9 seconds",
+                                        "10 seconds",
+                                    ],
+                                    4,
+                                ),
+                            )
+                            .from(Source::Numbers(
+                                "notifications.headsUpTimeout",
+                                &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+                            ))
+                            .only("notifications.headsup", &[1]),
+                        ],
+                    ),
+                    section(
+                        "Manage",
+                        &[
+                            item(
+                                "notifications.history",
+                                "Notification history",
+                                Kind::Opens,
+                            )
+                            .detail("Notifications from the last 24 hours")
+                            .from(Source::Page("notifications.history")),
+                            item(
+                                "notifications.snooze",
+                                "Allow notification snoozing",
+                                Kind::Toggle(false),
+                            )
+                            .detail("Hold a notification, then tap the clock")
+                            .larks("notifications.snooze"),
+                        ],
+                    ),
                     section(
                         "Lock screen",
                         &[
@@ -1071,6 +1144,12 @@ pub static GROUPS: &[&[Page]] = &[
                             item("notifications.wake", "Wake the screen", Kind::Toggle(true))
                                 .detail("When a notification arrives")
                                 .larks("notifications.wakeScreen"),
+                            item(
+                                "notifications.translucentlock",
+                                "Translucent on the lock screen",
+                                Kind::Toggle(true),
+                            )
+                            .larks("notifications.translucentLock"),
                         ],
                     ),
                     section(
@@ -1088,6 +1167,20 @@ pub static GROUPS: &[&[Page]] = &[
                             item("notifications.edgelight", "Edge light", Kind::Opens)
                                 .detail("Light the screen's edge when a notification arrives")
                                 .from(Source::Page("lockscreen.edgelight")),
+                            item(
+                                "notifications.translucent",
+                                "Translucent notifications",
+                                Kind::Toggle(true),
+                            )
+                            .detail("In the notification shade")
+                            .larks("notifications.translucent"),
+                            item(
+                                "notifications.screenon",
+                                "Alert while display is on",
+                                Kind::Toggle(true),
+                            )
+                            .detail("Sound and vibration while you use the phone")
+                            .larks("notifications.alertScreenOn"),
                         ],
                     ),
                 ]),
@@ -1917,6 +2010,22 @@ const fn tuner(key: &'static str, title: &'static str, on: bool, path: &'static 
 /// Pages not listed on their own, each opened by the row in its parent
 /// whose key is its id: (the parent's id, the page).
 static SUB_PAGES: &[(&str, Page)] = &[
+    (
+        "notifications",
+        Page {
+            id: "notifications.history",
+            title: "Notification history",
+            icon: Icon::Bell,
+            summary: "Notifications from the last 24 hours",
+            content: Content::History(&[lead(&[item(
+                "notifications.history.use",
+                "Use notification history",
+                Kind::Toggle(false),
+            )
+            .detail("Turning it off deletes the history")
+            .larks("notifications.history")])]),
+        },
+    ),
     (
         "sound",
         Page {
@@ -3072,6 +3181,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Privacy(sections)
             | Content::Drawer(sections)
             | Content::Apps(sections)
+            | Content::History(sections)
             | Content::Android(sections)
             | Content::Battery(sections)
             | Content::Display(sections)

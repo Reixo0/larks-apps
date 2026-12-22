@@ -15,6 +15,7 @@ mod dialogs;
 mod fingers;
 mod gaming;
 mod highlight;
+mod history;
 mod home;
 mod hotspot;
 mod languages;
@@ -690,6 +691,8 @@ pub struct Settings {
     /// The clock as timedated says; None while it does not answer.
     clock: Option<clock::State>,
     storage: Storage,
+    /// What the notification history shows, newest first.
+    arrived: Vec<history::Arrived>,
     installed: Installed,
     wallpapers: Wallpapers,
     theme_colors: theme_colors::ThemeColors,
@@ -921,6 +924,7 @@ impl Settings {
             },
             clock: None,
             storage: Storage::default(),
+            arrived: Vec::new(),
             installed: Installed::default(),
             wallpapers: Wallpapers {
                 current: wallpaper::current(&wallpaper::Target::Home),
@@ -1187,8 +1191,12 @@ impl Settings {
         if self.screen.is_page("apps")
             || self.screen.is_page("appdrawer")
             || self.screen.is_page("slider")
+            || self.screen.is_page("notifications.history")
         {
             self.read_apps(cx);
+        }
+        if self.screen.is_page("notifications.history") {
+            self.read_history(cx);
         }
         if self.screen.is_page("privacy") {
             self.read_privacy(cx);
@@ -1570,6 +1578,7 @@ impl Settings {
                 Content::Storage => self.storage_page(),
                 Content::Drawer(sections) => self.drawer_page(sections, layer, cx),
                 Content::Apps(sections) => self.apps_page(sections, layer, cx),
+                Content::History(sections) => self.history_page(sections, layer, cx),
                 Content::Android(sections) => self.android_page(sections, layer, cx),
                 Content::Monitor(sections) => self.monitor_page(sections, layer, cx),
                 Content::Hidden(_) | Content::Unavailable => Vec::new(),
