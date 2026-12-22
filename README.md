@@ -42,19 +42,16 @@ covers device builds. Output goes to `target/` here.
 
 ## Icons
 
-Each app's launcher icon, `apps/<name>/org.larks.<Name>.png`, comes from
-the [Yaru](https://github.com/ubuntu/yaru) icon theme (commit `7f18973e`),
-whose icons are under
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They keep
-that license, not the one below. Calls, Camera, Messages, Settings and
-Sensors are Yaru's `calls-app`, `camera-app`, `messaging-app`, `settings-app`
-and `system-monitor-app` from `icons/src/fullcolor/default/apps/`. Each is the 256-unit drawing of its
-source sheet, with the viewBox cropped to the drawing so it fills its square
-as Android's icons do, rendered at 512 px with `rsvg-convert`. Messages and
-Calls are recolored: every hex color with HSL saturation of at least 0.25
-(except Yaru's `#ff0000` guides) has its hue turned by +75° with lightness times
-0.58 for Messages (to green), and by +115° with lightness times 0.84 for
-Calls (to blue).
+Each app's launcher icon is drawn for Larks: `apps/<name>/org.larks.<Name>.svg`
+is the source, on a white circle that fills the 512-unit square as Android's
+masked icons do. The PNG beside it is what gets installed. After changing the
+drawing, render it again:
+
+```
+rsvg-convert -w 512 -h 512 org.larks.<Name>.svg -o org.larks.<Name>.png
+```
+
+The handset in Calls is the Material icon `call` (Apache 2.0).
 
 On the phone, an app's `.desktop` file goes in `~/.local/share/applications`
 and its icon in `~/.local/share/icons/hicolor/512x512/apps`; the `Icon=` key
