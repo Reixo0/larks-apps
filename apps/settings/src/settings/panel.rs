@@ -93,7 +93,7 @@ impl Settings {
                 .child(self.chevron());
             screen =
                 screen
-                    .child(self.separator(0.))
+                    .child(self.separator())
                     .child(self.live(rate, live, cx, |this, _, cx| this.choose_rate(cx)));
         }
         parts.push(screen);

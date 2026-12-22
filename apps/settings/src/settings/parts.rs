@@ -2,9 +2,9 @@
 //! buttons, icon tiles, rows, section chips and the top group's contents.
 
 use larks_look::mobile::TOUCH;
-use larks_look::{CONTROL_FILL, PRESSED_FILL, lerp_rgb, on, palette};
+use larks_look::{Appearance, PRESSED_FILL, lerp_rgb, on, palette};
 use larks_look_gpui::{
-    Icon, chip, color, control_fill, control_radius, dp, icon, island, say, solid,
+    Icon, color, control_fill, control_radius, dp, icon, say, solid,
 };
 use gpui::{
     ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*,
@@ -22,6 +22,48 @@ pub(super) const ROW_PAD: f32 = 16.0;
 pub(super) const ROW_GAP: f32 = 14.0;
 /// A setting's icon tile, in dp.
 pub(super) const TILE: f32 = 33.0;
+/// A page's coloured circle, in dp.
+const CIRCLE: f32 = 36.0;
+/// Between two cards of a run, in dp, and the radius of the corners that
+/// face each other there (settingslib_expressive_space_extrasmall1,
+/// settingslib_expressive_radius_extrasmall2).
+const CARD_GAP: f32 = 2.0;
+const CARD_CORNER: f32 = 4.0;
+
+/// The colours of a page's circle, Android's homepage_*_bg and _fg: the
+/// circle in the dark and in the light appearance, and what is on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Hue(u32, u32, u32);
+
+impl Hue {
+    const SKY: Self = Self(0x67D4FF, 0xBDE9FF, 0x004D68);
+    const BLUE: Self = Self(0xA1C9FF, 0xD0E4FF, 0x04409F);
+    const CYAN: Self = Self(0x60D5F3, 0xACEDFF, 0x004E5D);
+    const GREEN: Self = Self(0x80DA88, 0xBEEFBB, 0x00522C);
+    const YELLOW: Self = Self(0xFCBD00, 0xFFE07C, 0x6D3A01);
+    const ORANGE: Self = Self(0xFFB683, 0xFFDCC3, 0x753403);
+    const PINK: Self = Self(0xFFAEE4, 0xFFD8EF, 0x8D0053);
+    const PURPLE: Self = Self(0xD9BAFD, 0xEEDCFE, 0x5629A4);
+    const GREY: Self = Self(0xC7C7C7, 0xE3E3E3, 0x474747);
+
+    /// The hue of the page with id `id`, as Android's page of that kind has
+    /// it.
+    pub(super) fn of(id: &str) -> Self {
+        match id {
+            "evolver" | "network" | "wifi" | "mobile" | "hotspot" | "vpn" | "bluetooth"
+            | "monitor" | "themes" => Self::SKY,
+            "apps" | "lockscreen" | "about" | "launcher" | "general" | "homescreen" | "glance"
+            | "dock" | "appdrawer" | "folders" => Self::BLUE,
+            "security" | "privacy" => Self::CYAN,
+            "battery" | "android" => Self::GREEN,
+            "storage" => Self::YELLOW,
+            "display" | "style" | "powermenu" | "lights" => Self::ORANGE,
+            "notifications" | "sound" | "statusbar" | "quicksettings" => Self::PINK,
+            "accessibility" | "gamemode" | "slider" | "gestures" => Self::PURPLE,
+            _ => Self::GREY,
+        }
+    }
+}
 
 /// What a button looks like.
 #[derive(Clone, Copy)]
@@ -97,7 +139,7 @@ impl Settings {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(control_radius(&self.look))
+            .rounded_full()
             .child(icon(glyph, dp(ICON), solid(self.look.palette.foreground)));
         if live {
             self.tappable(button, cx, action)
@@ -106,8 +148,30 @@ impl Settings {
         }
     }
 
+    /// Back, on a circle of its own.
     pub(super) fn back_button(&self, layer: Layer, cx: &mut Context<Self>) -> Stateful<Div> {
-        self.icon_button("back", Icon::Back, layer.live(), cx, |this, window, cx| {
+        let circle = div()
+            .size(dp(40.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(solid(self.look.palette.control))
+            .child(icon(
+                Icon::Back,
+                dp(ICON),
+                solid(self.look.palette.foreground),
+            ));
+        let button = div()
+            .id("back")
+            .flex_none()
+            .size(dp(TOUCH))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .child(circle);
+        self.live(button, layer.live(), cx, |this, window, cx| {
             this.back(&Back, window, cx)
         })
     }
@@ -118,8 +182,9 @@ impl Settings {
             .size_full()
             .flex()
             .items_center()
-            .gap(dp(8.))
-            .px(dp(4.))
+            .gap(dp(12.))
+            // The back button's touch reaches past its circle.
+            .ml(dp(-4.))
     }
 
     pub(super) fn title(&self, title: impl Into<SharedString>) -> Div {
@@ -127,12 +192,11 @@ impl Settings {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(dp(20.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(dp(22.))
             .child(say(title))
     }
 
-    /// A text field in the top group, `lead` before it.
+    /// A text field inside an island, `lead` before it.
     pub(super) fn field(&self, lead: impl IntoElement, input: &Entity<TextInput>) -> Div {
         div()
             .flex_1()
@@ -143,7 +207,7 @@ impl Settings {
             .gap(dp(8.))
             .px(dp(11.))
             .rounded(control_radius(&self.look))
-            .bg(color(self.look.palette.foreground, CONTROL_FILL))
+            .bg(control_fill(&self.look))
             .text_color(solid(self.look.palette.secondary))
             .child(div().flex_none().child(lead))
             .child(
@@ -155,38 +219,67 @@ impl Settings {
             )
     }
 
-    /// A chip that names the island under it, on the frost.
+    /// The search bar: a black or white pill with a thin edge, as wide as
+    /// the cards.
+    pub(super) fn search_pill(&self) -> Div {
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(dp(ROW_GAP))
+            .pl(dp(ROW_PAD + 4.))
+            .pr(dp(4.))
+            .rounded_full()
+            .bg(solid(self.look.palette.glass))
+            .border_1()
+            .border_color(solid(self.look.palette.separator))
+            .child(icon(
+                Icon::Search,
+                dp(ICON),
+                solid(self.look.palette.secondary),
+            ))
+    }
+
+    /// The name of the island under it, in accent text.
     pub(super) fn chip_row(&self, label: impl Into<SharedString>) -> Div {
         div()
-            .pt(dp(6.))
-            .flex()
-            .child(chip(&self.look).child(say(label)))
+            .pt(dp(10.))
+            .px(dp(ROW_PAD))
+            .text_size(dp(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(solid(self.look.accent_text))
+            .child(say(label))
     }
 
-    /// An island of rows under its label, the label inside it in accent
-    /// text.
-    pub(super) fn labelled(&self, label: impl Into<SharedString>) -> Div {
-        island(&self.look).child(
-            div()
-                .px(dp(ROW_PAD))
-                .pt(dp(12.))
-                .pb(dp(2.))
-                .text_size(dp(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(solid(self.look.accent_text))
-                .child(say(label).to_uppercase()),
-        )
+    /// The gap between two rows of an island, which makes them cards of
+    /// their own.
+    pub(super) fn separator(&self) -> Div {
+        div()
+            .flex_none()
+            .h(dp(CARD_GAP))
+            .bg(solid(self.look.palette.canvas))
     }
 
-    /// The hairline between two rows, from `indent` dp in.
-    pub(super) fn separator(&self, indent: f32) -> Div {
-        div().h(px(1.)).ml(dp(indent)).bg(color(
-            self.look.palette.separator,
-            self.look.palette.separator_alpha,
-        ))
+    /// A run of cards, for rows that are [`Self::card`]s.
+    pub(super) fn cards(&self) -> Div {
+        div().flex().flex_col().gap(dp(CARD_GAP))
     }
 
-    /// An icon on a square of the control fill, `size` dp.
+    /// `row` as a card of a run, its corners round where the run ends.
+    pub(super) fn card(&self, row: Stateful<Div>, (first, last): (bool, bool)) -> Stateful<Div> {
+        let corner = |end: bool| {
+            if end {
+                px(self.look.group_radius())
+            } else {
+                dp(CARD_CORNER).min(px(self.look.group_radius()))
+            }
+        };
+        row.bg(solid(self.look.palette.raised))
+            .rounded_t(corner(first))
+            .rounded_b(corner(last))
+    }
+
+    /// An icon on a circle of the control fill, `size` dp.
     pub(super) fn tile(&self, glyph: Icon, size: f32) -> Div {
         div()
             .flex_none()
@@ -194,13 +287,30 @@ impl Settings {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(control_radius(&self.look))
+            .rounded_full()
             .bg(control_fill(&self.look))
             .child(icon(
                 glyph,
                 dp(size * 0.58),
                 solid(self.look.palette.foreground),
             ))
+    }
+
+    /// A page's icon on its coloured circle.
+    fn circle(&self, glyph: Icon, Hue(dark, light, ink): Hue) -> Div {
+        let fill = match self.look.appearance {
+            Appearance::Dark => dark,
+            Appearance::Light => light,
+        };
+        div()
+            .flex_none()
+            .size(dp(CIRCLE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(solid(fill))
+            .child(icon(glyph, dp(ICON), solid(ink)))
     }
 
     /// A title over the line that says more, in the secondary colour.
@@ -224,26 +334,26 @@ impl Settings {
             }))
     }
 
-    /// A row that leads to a page: its tile, its title and what it holds.
-    /// Rounded at the bottom when `last`, as its island is.
+    /// A card that leads to a page: its circle, its title and what it holds.
     pub(super) fn nav_row(
         &self,
         id: impl Into<gpui::ElementId>,
-        glyph: Icon,
+        (glyph, hue): (Icon, Hue),
         title: impl Into<SharedString>,
         detail: impl Into<SharedString>,
-        last: bool,
+        ends: (bool, bool),
     ) -> Stateful<Div> {
-        div()
+        let row = div()
             .id(id)
             .flex()
             .items_center()
             .gap(dp(ROW_GAP))
             .px(dp(ROW_PAD))
             .py(dp(12.))
-            .when(last, |row| row.rounded_b(px(self.look.group_radius())))
-            .child(self.tile(glyph, 40.))
-            .child(self.text_column(title, Some(detail.into())))
+            .min_h(dp(64.))
+            .child(self.circle(glyph, hue))
+            .child(self.text_column(title, Some(detail.into())));
+        self.card(row, ends)
     }
 
     /// The opaque colour of `fill`; none for a control, which takes the tint
@@ -315,46 +425,40 @@ impl Settings {
     }
 
     /// A row of an island: an icon tile when there is `glyph`, the title and
-    /// the line under it, and `end` at its end. Rounded as its island is when
-    /// `first` or `last`, so its press fills the island's corner.
+    /// the line under it, and `end` at its end.
     pub(super) fn row(
         &self,
         id: impl Into<gpui::ElementId>,
         glyph: Option<Icon>,
         title: impl Into<SharedString>,
         detail: Option<SharedString>,
-        (first, last): (bool, bool),
+        ends: (bool, bool),
     ) -> Stateful<Div> {
-        let radius = px(self.look.group_radius());
-        div()
+        let row = div()
             .id(id)
             .flex()
             .items_center()
             .gap(dp(ROW_GAP))
             .px(dp(ROW_PAD))
             .py(dp(12.))
-            .when(first, |row| row.rounded_t(radius))
-            .when(last, |row| row.rounded_b(radius))
             .children(glyph.map(|glyph| self.tile(glyph, TILE)))
-            .child(self.text_column(title, detail))
+            .child(self.text_column(title, detail));
+        self.card(row, ends)
     }
 
-    /// `rows` in an island, a hairline between each two from `indent` dp in.
-    /// Each row is told whether it is first and last.
+    /// `rows` as a run of cards. Each row is told whether it is first and
+    /// last.
     pub(super) fn rows_island<T>(
         &self,
         items: impl ExactSizeIterator<Item = T>,
-        indent: f32,
         mut row: impl FnMut(T, (bool, bool)) -> Stateful<Div>,
     ) -> Div {
         let count = items.len();
-        items
-            .enumerate()
-            .fold(island(&self.look), |island, (ix, item)| {
-                island
-                    .when(ix > 0, |island| island.child(self.separator(indent)))
-                    .child(row(item, (ix == 0, ix + 1 == count)))
-            })
+        self.cards().children(
+            items
+                .enumerate()
+                .map(|(ix, item)| row(item, (ix == 0, ix + 1 == count))),
+        )
     }
 
     /// A value at a row's end, in the secondary colour.
@@ -372,23 +476,38 @@ impl Settings {
         icon(Icon::Chevron, dp(20.), solid(self.look.palette.secondary))
     }
 
-    /// An on or off switch.
+    /// An on or off switch, as Material's: a check or a cross on its knob.
     pub(super) fn toggle(&self, on: bool) -> Div {
-        let (track, knob) = if on {
-            (solid(self.look.accent), self.look.on_accent)
+        let palette = &self.look.palette;
+        let (track, edge, knob, glyph, ink) = if on {
+            let accent = self.look.accent;
+            (accent, accent, self.look.on_accent, Icon::Check, accent)
         } else {
-            (control_fill(&self.look), self.look.palette.secondary)
+            let edge = palette.secondary;
+            (palette.canvas, edge, edge, Icon::Close, palette.canvas)
         };
         div()
             .flex_none()
-            .w(dp(45.))
-            .h(dp(26.))
-            .p(dp(3.))
+            .w(dp(52.))
+            .h(dp(32.))
+            .px(dp(2.))
             .flex()
+            .items_center()
             .when(on, |toggle| toggle.justify_end())
             .rounded_full()
-            .bg(track)
-            .child(div().size(dp(20.)).rounded_full().bg(solid(knob)))
+            .bg(solid(track))
+            .border(dp(2.))
+            .border_color(solid(edge))
+            .child(
+                div()
+                    .size(dp(24.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(solid(knob))
+                    .child(icon(glyph, dp(16.), solid(ink))),
+            )
     }
 
     /// `element` with its press and `action`, on the shown screen.

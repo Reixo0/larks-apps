@@ -29,8 +29,8 @@ const KNOB: f32 = 24.0;
 const TRACK: f32 = 6.0;
 
 impl Settings {
-    /// The page's islands, top to bottom: each section's chip, then its
-    /// island.
+    /// The page's parts, top to bottom: each section's title, then its
+    /// cards.
     pub(super) fn page(
         &self,
         sections: &'static [Section],
@@ -71,32 +71,24 @@ impl Settings {
             .filter(|item| self.applies(item))
             .collect();
         let count = items.len();
-        let shell = island(&self.look).relative().children(
-            layer
-                .live()
-                .then(|| self.highlight_fill(section))
-                .flatten(),
-        );
-        items
-            .into_iter()
-            .enumerate()
-            .fold(shell, |island, (ix, item)| {
-                island
-                    .when(ix > 0, |island| island.child(self.separator(0.)))
-                    .child(self.setting(item, ix == 0, ix + 1 == count, layer, cx))
-            })
+        self.cards()
+            .relative()
+            .children(
+                items.into_iter().enumerate().map(|(ix, item)| {
+                    self.setting(item, ix == 0, ix + 1 == count, layer, cx)
+                }),
+            )
+            .children(
+                layer
+                    .live()
+                    .then(|| self.highlight_fill(section))
+                    .flatten(),
+            )
     }
 
-    /// A setting row's frame, rounded as its island is when first or last,
-    /// so its press fills the island's corner.
-    fn frame(&self, key: &'static str, (first, last): (bool, bool)) -> Stateful<Div> {
-        let radius = px(self.look.group_radius());
-        div()
-            .id(key)
-            .px(dp(ROW_PAD))
-            .py(dp(12.))
-            .when(first, |row| row.rounded_t(radius))
-            .when(last, |row| row.rounded_b(radius))
+    /// A setting row's card.
+    fn frame(&self, key: &'static str, ends: (bool, bool)) -> Stateful<Div> {
+        self.card(div().id(key).px(dp(ROW_PAD)).py(dp(12.)), ends)
     }
 
     /// A setting row's line: its icon tile, title and detail.
@@ -283,7 +275,8 @@ impl Settings {
                 )
                 .when(!changes, |row| row.opacity(FAINT)),
             Kind::Choice(..) | Kind::Opens => {
-                let row = row.child(line(item.title.into(), Some(self.shown(item))).child(icon(
+                let shown = Some(self.shown(item)).filter(|shown| !shown.is_empty());
+                let row = row.child(line(item.title.into(), shown).child(icon(
                     Icon::Chevron,
                     dp(20.),
                     solid(palette.secondary),

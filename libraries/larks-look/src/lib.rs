@@ -300,6 +300,8 @@ pub const CONTROL_FILL: f32 = 0.08;
 pub const PRESSED_FILL: f32 = 0.16;
 pub const MIN_RADIUS: f32 = 4.0;
 const WINDOW_RADIUS: f32 = 28.0;
+/// settingslib_preference_corner_radius, dp.
+const MATERIAL_CARD_RADIUS: f32 = 20.0;
 /// Below this the compositor would leave soft shadows as isolated frost.
 const MIN_WINDOW_ALPHA: f32 = 3.0 / 255.0;
 const DEFAULT_ACCENT: u32 = 0xD0BCFF;
@@ -355,6 +357,12 @@ fn wallpaper_accent_path() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
         .map(|dir| dir.join("larks/accent-color-v1"))
+}
+
+/// Where Larks keeps Android's palette of the wallpaper, by Android's names
+/// for the colors (`system_surface_dark`).
+fn palette_path() -> Option<PathBuf> {
+    wallpaper_accent_path().map(|path| path.with_file_name("monet-palette-v1.json"))
 }
 
 /// The wallpaper's accent as Larks keeps it: the magic `DENACNT\0`, the
@@ -429,6 +437,46 @@ impl Look {
             duration_scale: number(&settings["animations"]["durationScale"], 1.0).clamp(0.0, 4.0),
             font,
         }
+    }
+
+    /// The look of Android 17's Settings: its surfaces tinted by the
+    /// wallpaper, flat cards on them, and their corners.
+    pub fn material(self) -> Self {
+        let colors = palette_path()
+            .and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or(Value::Null);
+        self.with_material(&colors)
+    }
+
+    fn with_material(mut self, colors: &Value) -> Self {
+        let mode = match self.appearance {
+            Appearance::Dark => "dark",
+            Appearance::Light => "light",
+        };
+        let color = |role: &str, own: u32| {
+            colors[format!("system_{role}_{mode}")]
+                .as_u64()
+                .map_or(own, |argb| (argb & 0xFF_FFFF) as u32)
+        };
+        let own = self.palette;
+        self.palette = palette::Palette {
+            canvas: color("surface_container", own.canvas),
+            raised: color("surface_bright", own.raised),
+            control: color("surface_container_high", own.control),
+            glass: color("surface_container_lowest", own.glass),
+            foreground: color("on_surface", own.foreground),
+            secondary: color("on_surface_variant", own.secondary),
+            separator: color("outline_variant", own.separator),
+            shadow_alpha: 0.0,
+            island_edge_alpha: 0.0,
+            ..own
+        };
+        self.accent_text =
+            readable_toward(self.accent, self.palette.foreground, self.palette.raised);
+        // The same whatever the user's roundness, as on Android.
+        self.window_radius = mobile::dp(MATERIAL_CARD_RADIUS) + INSET;
+        self
     }
 
     /// Radius of a floating group or island placed `INSET` from the window
@@ -800,5 +848,24 @@ mod tests {
         let moving = Look::from_settings(&Value::Null).tween_at(start, 100, 200);
         assert_eq!(moving.progress(start), 0.0);
         assert_eq!(moving.progress(start + Duration::from_millis(200)), 0.5);
+    }
+
+    #[test]
+    fn material_takes_the_wallpapers_surfaces() {
+        let colors = serde_json::json!({
+            "system_surface_container_dark": 0xFF17_1A1F_u32,
+            "system_surface_bright_dark": 0xFF28_2C34_u32,
+            "system_surface_bright_light": 0xFFF9_F9FE_u32,
+        });
+        let look = Look::from_settings(&Value::Null).with_material(&colors);
+        assert_eq!(look.palette.canvas, 0x171A1F);
+        assert_eq!(look.palette.raised, 0x282C34);
+        // What the palette lacks stays Larks's own.
+        assert_eq!(look.palette.secondary, palette::DARK.secondary);
+        assert!((look.group_radius() - mobile::dp(20.0)).abs() < 0.01);
+        let light = serde_json::json!({"appearance": {"colorSchemePreference": "preferLight"}});
+        let look = Look::from_settings(&light).with_material(&colors);
+        assert_eq!(look.palette.raised, 0xF9F9FE);
+        assert_eq!(look.palette.canvas, palette::LIGHT.canvas);
     }
 }

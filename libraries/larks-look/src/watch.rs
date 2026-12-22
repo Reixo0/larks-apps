@@ -24,8 +24,8 @@ pub struct SettingsWatch {
 }
 
 impl SettingsWatch {
-    /// Watches settings.json, and the wallpaper's accent when its folder
-    /// is there; fails when settings.json's folder does not exist.
+    /// Watches settings.json, and the wallpaper's accent and palette when
+    /// their folder is there; fails when settings.json's folder does not exist.
     pub fn new() -> io::Result<Self> {
         let path = crate::settings_path()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home folder"))?;
@@ -41,6 +41,9 @@ impl SettingsWatch {
             // Larks makes the folder once it has taken an accent; until
             // then there is none to follow.
             names.extend(watch(&fd, &accent).ok());
+        }
+        if let Some(palette) = crate::palette_path() {
+            names.extend(watch(&fd, &palette).ok());
         }
         Ok(Self {
             inotify: Async::new(fd)?,

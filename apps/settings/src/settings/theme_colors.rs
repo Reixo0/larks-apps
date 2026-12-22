@@ -763,11 +763,11 @@ impl Settings {
                 .flex()
                 .flex_col()
                 .child(custom_row)
-                .child(self.separator(0.))
+                .child(self.separator())
                 .child(style_block)
-                .child(self.separator(0.))
+                .child(self.separator())
                 .child(fidelity_row)
-                .child(self.separator(0.))
+                .child(self.separator())
                 .child(contrast_block),
         );
 

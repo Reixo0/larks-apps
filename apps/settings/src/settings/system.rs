@@ -271,7 +271,7 @@ impl Settings {
         zones.extend(clock::ZONES.iter().map(|(_, zone)| *zone));
         let rows = zones.into_iter().map(|zone| zone.to_owned());
         vec![
-            self.rows_island(rows.collect::<Vec<_>>().into_iter(), 0., |zone, ends| {
+            self.rows_island(rows.collect::<Vec<_>>().into_iter(), |zone, ends| {
                 let picked = zone == current;
                 let row = self
                     .row(
@@ -330,7 +330,6 @@ impl Settings {
             self.chip_row(tr("What uses it")),
             self.rows_island(
                 rows.into_iter(),
-                0.,
                 |(glyph, title, detail, size), ends| {
                     let size = size.map_or_else(|| tr("Counting…").to_owned(), about::bytes);
                     self.row(title, Some(glyph), tr(title), Some(tr(detail).into()), ends)
@@ -364,7 +363,6 @@ impl Settings {
             parts.push(self.chip_row(tr("Installed apps")));
             parts.push(self.rows_island(
                 installed.iter(),
-                ROW_PAD + APP_ICON + ROW_GAP,
                 |app, ends| self.app_row(app, ends),
             ));
         }
@@ -388,7 +386,6 @@ impl Settings {
         parts.push(self.chip_row(tr("Apps in the drawer")));
         parts.push(self.rows_island(
             installed.iter(),
-            ROW_PAD + APP_ICON + ROW_GAP,
             |app, ends| {
                 let shown = !hidden.contains(&app.id);
                 let row = self.app_row(app, ends).child(self.toggle(shown));

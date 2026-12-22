@@ -12,12 +12,10 @@ use std::rc::Rc;
 use larks_look_gpui::{Icon, dp, island, solid};
 use gpui::{Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*};
 
-use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
+use super::parts::{Fill, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::bluetooth::{self, Ask, Device, Kind, Request};
 
-/// Where a row's separator starts: after its icon tile.
-const SEPARATOR: f32 = ROW_PAD + TILE + ROW_GAP;
 
 fn glyph(kind: Kind) -> Icon {
     match kind {
@@ -26,7 +24,7 @@ fn glyph(kind: Kind) -> Icon {
         Kind::Keyboard => Icon::Keyboard,
         Kind::Mouse => Icon::Mouse,
         Kind::Gamepad => Icon::Gamepad,
-        Kind::Phone => Icon::Phone,
+        Kind::Phone => Icon::Smartphone,
         Kind::Computer => Icon::Computer,
         Kind::Other => Icon::Bluetooth,
     }
@@ -85,7 +83,7 @@ impl Settings {
         let name = self
             .row(
                 "phone-name",
-                Some(Icon::Phone),
+                Some(Icon::Smartphone),
                 "Phone name",
                 None,
                 (false, true),
@@ -96,7 +94,7 @@ impl Settings {
         let mut parts = vec![
             island(&self.look)
                 .child(switch)
-                .child(self.separator(SEPARATOR))
+                .child(self.separator())
                 .child(name),
         ];
         if !powered {
@@ -108,7 +106,7 @@ impl Settings {
         if !paired.is_empty() {
             parts.push(self.chip_row("Paired devices"));
             parts.push(
-                self.rows_island(paired.into_iter(), SEPARATOR, |device, ends| {
+                self.rows_island(paired.into_iter(), |device, ends| {
                     self.paired_row(device, ends, live, cx)
                 }),
             );
@@ -122,7 +120,7 @@ impl Settings {
         } else {
             parts.push(self.chip_row("Devices nearby"));
             parts.push(
-                self.rows_island(nearby.into_iter(), SEPARATOR, |device, ends| {
+                self.rows_island(nearby.into_iter(), |device, ends| {
                     self.nearby_row(device, ends, live, cx)
                 }),
             );
@@ -290,7 +288,7 @@ impl Settings {
         vec![
             hero,
             self.chip_row("About"),
-            self.rows_island(info.into_iter(), 0., |(title, value), ends| {
+            self.rows_island(info.into_iter(), |(title, value), ends| {
                 self.row(title, None, title, None, ends)
                     .child(self.value(value))
             }),

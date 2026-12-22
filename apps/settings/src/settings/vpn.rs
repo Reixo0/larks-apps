@@ -410,7 +410,7 @@ impl Settings {
                 parts.push(
                     island(&self.look)
                         .child(header)
-                        .child(self.separator(0.))
+                        .child(self.separator())
                         .child(actions),
                 );
             }
@@ -450,7 +450,7 @@ impl Settings {
             );
         } else {
             let files = self.vpn.conf_files.clone();
-            parts.push(self.rows_island(files.into_iter(), 0., |file, ends| {
+            parts.push(self.rows_island(files.into_iter(), |file, ends| {
                 let path_str = file.path.to_string_lossy().into_owned();
                 let busy = self.vpn.busy.as_deref() == Some(path_str.as_str());
                 let detail = if busy {

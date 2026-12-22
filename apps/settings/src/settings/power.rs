@@ -62,7 +62,7 @@ impl Settings {
         if !details.is_empty() {
             parts.push(self.chip_row("Battery"));
             parts.push(
-                self.rows_island(details.into_iter(), 0., |(title, value), ends| {
+                self.rows_island(details.into_iter(), |(title, value), ends| {
                     self.row(title, None, title, None, ends)
                         .child(self.value(value))
                 }),

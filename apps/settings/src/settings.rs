@@ -40,10 +40,10 @@ use std::time::{Duration, Instant};
 
 use futures_lite::FutureExt;
 
-use larks_look::mobile::{GROUP_HEIGHT, ScrollAway, bottom_inset, content_bottom, dp as dp_lp};
+use larks_look::mobile::{GROUP_HEIGHT, ScrollAway, bottom_inset, content_bottom, content_top};
 use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
 use larks_look_gpui::input::{Submitted, TextInput};
-use larks_look_gpui::{backing, chip, dp, glass_group, say, solid};
+use larks_look_gpui::{backing, chip, dp, say, solid};
 use gpui::{
     AnyElement, App, AsyncApp, Context, Div, Entity, FocusHandle, Focusable, Font, KeyboardInset,
     ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, actions, div, prelude::*,
@@ -235,6 +235,14 @@ struct Motion {
     offset: f32,
 }
 
+/// From the window's edge to the cards, in dp.
+const GUTTER: f32 = 14.0;
+
+/// Height of the bar over the content, from the window's top edge, lp.
+fn top_bar() -> f32 {
+    INSET + content_top()
+}
+
 /// How far the screen pushed aside moves left, in screen widths, as the
 /// new one slides over it.
 const PARALLAX: f32 = 0.3;
@@ -268,7 +276,7 @@ impl Arrival {
         let t = ease_out_cubic(self.clock.segment(delay, motion::LAUNCH).progress(now));
         Motion {
             opacity: t,
-            offset: dp_lp(motion::LAUNCH_RISE) * (1.0 - t),
+            offset: f32::from(dp(motion::LAUNCH_RISE)) * (1.0 - t),
         }
     }
 
@@ -739,7 +747,7 @@ impl Focusable for Settings {
 impl Settings {
     /// Opens on the home screen, or on the page with id `page`.
     pub fn new(page: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let look = Look::load();
+        let look = Look::load().material();
         let search = cx.new(|cx| TextInput::new("Search settings", &look, 1, cx));
         let password = cx.new(|cx| {
             let mut input = TextInput::new("Password", &look, 1, cx);
@@ -968,7 +976,7 @@ impl Settings {
             if let Err(error) = watch.changed().await {
                 return eprintln!("settings: following Larks's settings: {error}");
             }
-            let look = cx.background_spawn(async { Look::load() }).await;
+            let look = cx.background_spawn(async { Look::load().material() }).await;
             let taken = this.update(cx, |view, cx| view.take_look(look, cx));
             if taken.is_err() {
                 return;
@@ -1411,7 +1419,7 @@ impl Settings {
     fn follow_scroll(&mut self) {
         match self.scrolled(&self.screen) {
             Some(offset) if self.screen == Screen::Home && !self.searching => {
-                self.top_away.follow(offset, INSET + dp_lp(GROUP_HEIGHT));
+                self.top_away.follow(offset, top_bar());
             }
             offset => self.top_away = ScrollAway::shown(offset.unwrap_or(0.0)),
         }
@@ -1534,6 +1542,7 @@ impl Settings {
         let parts = match screen {
             Screen::Home => self.home(layer, cx),
             Screen::Page(page) => match page.content {
+                Content::Pages(pages) => vec![self.pages(pages, layer, cx)],
                 Content::Settings(sections) => self.page(sections, layer, cx),
                 Content::Wifi => self.wifi_page(layer, cx),
                 Content::Mobile => self.mobile_page(layer, cx),
@@ -1584,8 +1593,8 @@ impl Settings {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&scroll)
-            .px(px(INSET))
-            .pt(px(larks_look::mobile::content_top()))
+            .px(dp(GUTTER))
+            .pt(px(content_top()))
             .pb(px(self.list_bottom(now)))
             .flex()
             .flex_col()
@@ -1662,8 +1671,8 @@ impl Settings {
             .children(adding)
     }
 
-    /// The top group: the shown screen's contents, and the leaving one's
-    /// during a push, each moving with its screen.
+    /// The bar over the content: the shown screen's contents, and the
+    /// leaving one's during a push, each moving with its screen.
     fn top_group(&self, width: f32, now: Instant, cx: &mut Context<Self>) -> Div {
         let contents = |screen: &Screen, layer: Layer, cx: &mut Context<Self>| {
             let (shift, opacity) = self.arrival.shift(layer, now);
@@ -1673,10 +1682,11 @@ impl Settings {
                     Layer::Leaving => "leaving-top",
                 })
                 .absolute()
-                .top_0()
-                .bottom_0()
+                .top(px(INSET))
+                .h(dp(GROUP_HEIGHT))
                 .left(px(shift * width))
                 .w_full()
+                .px(dp(GUTTER))
                 .opacity(opacity * self.arrival.group(now))
                 .child(self.top_contents(screen, layer, cx))
         };
@@ -1689,18 +1699,15 @@ impl Settings {
         let shown = contents(&self.screen, Layer::Shown, cx);
         div()
             .absolute()
-            .top(px(INSET - self.top_away.away()))
-            .left(px(INSET))
-            .right(px(INSET))
-            .h(dp(GROUP_HEIGHT))
-            .child(
-                glass_group(&self.look)
-                    .size_full()
-                    .relative()
-                    .overflow_hidden()
-                    .children(leaving)
-                    .child(shown),
-            )
+            .top(px(-self.top_away.away()))
+            .left_0()
+            .right_0()
+            .h(px(top_bar()))
+            .occlude()
+            .overflow_hidden()
+            .bg(backing(&self.look))
+            .children(leaving)
+            .child(shown)
     }
 
     /// What the top group holds on `screen`.

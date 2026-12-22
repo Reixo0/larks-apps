@@ -82,6 +82,8 @@ pub struct State {
     pub pin_retries: u32,
     /// 1 or 2: the SIM for SMS and data.
     pub sim_slot: u8,
+    /// Airplane mode: dmail keeps the radio off.
+    pub airplane: bool,
     /// The SIM's own number as it holds it; empty when it holds none.
     pub number: String,
     /// Registered with packet service: data can start.
@@ -171,6 +173,11 @@ impl Link {
         self.call(MODEM, "SetSimSlot", &(slot,)).await
     }
 
+    /// Airplane mode; refused during a call.
+    pub async fn set_airplane(&self, on: bool) -> Result<(), Refusal> {
+        self.call(MODEM, "SetAirplane", &(on,)).await
+    }
+
     /// A new data session at once, also after the network refused one.
     pub async fn reconnect(&self) -> Result<(), Refusal> {
         self.call(DATA, "Reconnect", &()).await
@@ -220,6 +227,7 @@ impl Link {
             roaming: get(&modem, "Roaming").unwrap_or(false),
             pin_retries: get(&modem, "PinRetries").unwrap_or(0),
             sim_slot: get(&modem, "SimSlot").unwrap_or(1),
+            airplane: get(&modem, "Airplane").unwrap_or(false),
             number: get(&modem, "Number").unwrap_or_default(),
             attached: get(&modem, "Attached").unwrap_or(false),
             last_reject: get(&modem, "LastReject").unwrap_or_default(),

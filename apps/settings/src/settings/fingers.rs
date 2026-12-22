@@ -57,7 +57,7 @@ impl Settings {
         let rows: Vec<Option<String>> = rows.collect();
         let live = layer.live() && self.fingers.removing.is_none();
         parts.push(
-            self.rows_island(rows.into_iter(), 0., |finger, ends| match finger {
+            self.rows_island(rows.into_iter(), |finger, ends| match finger {
                 Some(finger) => {
                     let removing = self.fingers.removing.as_deref() == Some(finger.as_str());
                     let row = self

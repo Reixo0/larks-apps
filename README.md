@@ -53,6 +53,10 @@ rsvg-convert -w 512 -h 512 org.larks.<Name>.svg -o org.larks.<Name>.png
 
 The handset in Calls is the Material icon `call` (Apache 2.0).
 
+Inside the apps, the icons are Google's [Material Symbols](https://github.com/google/material-design-icons)
+(Rounded, filled), under the Apache License 2.0, kept in
+`libraries/larks-look-gpui/LICENSE-material-symbols`.
+
 On the phone, an app's `.desktop` file goes in `~/.local/share/applications`
 and its icon in `~/.local/share/icons/hicolor/512x512/apps`; the `Icon=` key
 names it.

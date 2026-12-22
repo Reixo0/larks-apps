@@ -298,9 +298,9 @@ impl Settings {
         parts.push(
             island(&self.look)
                 .child(ssid_row)
-                .child(self.separator(0.))
+                .child(self.separator())
                 .child(pw_row)
-                .child(self.separator(0.))
+                .child(self.separator())
                 .child(band_row),
         );
 
@@ -318,7 +318,7 @@ impl Settings {
                 );
             } else {
                 let clients = self.hotspot.clients.clone();
-                parts.push(self.rows_island(clients.into_iter(), 0., |client, ends| {
+                parts.push(self.rows_island(clients.into_iter(), |client, ends| {
                     let title = if client.name.is_empty() || client.name == "*" {
                         client.mac.clone()
                     } else {

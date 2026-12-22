@@ -18,8 +18,7 @@ use gpui::{
 };
 
 use super::page::FAINT;
-use super::parts::{Fill, ROW_GAP, ROW_PAD};
-use super::system::APP_ICON;
+use super::parts::{Fill, Hue, ROW_GAP, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::apps::{self, App};
 use crate::catalog::Section;
@@ -435,6 +434,9 @@ impl Settings {
         if !self.android.read {
             return parts;
         }
+        parts.push(self.rows_island(std::iter::once(()), |(), ends| {
+            self.android_settings_row(ends, layer, cx)
+        }));
         {
             // Faint until Android tells its density.
             let dpi = android.density.map(|density| density.dpi);
@@ -548,7 +550,6 @@ impl Settings {
         parts.push(self.chip_row("Apps"));
         parts.push(self.rows_island(
             android.apps.iter(),
-            ROW_PAD + APP_ICON + ROW_GAP,
             |app, ends| {
                 let package: SharedString = app
                     .android
@@ -566,9 +567,37 @@ impl Settings {
         parts
     }
 
+    /// Whether Android runs and takes requests.
+    pub(super) fn android_ready(&self) -> bool {
+        self.android.stats.as_ref().is_some_and(|stats| stats.ready)
+    }
+
+    /// Opens Android's own Settings, for what only Android apps have:
+    /// permissions, accounts, default apps. Faint while Android does not run.
+    pub(super) fn android_settings_row(
+        &self,
+        ends: (bool, bool),
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let row = self.nav_row(
+            "android-own-settings",
+            (Icon::Settings, Hue::of("android")),
+            "Android settings",
+            tr("Permissions, accounts and default apps for Android apps"),
+            ends,
+        );
+        if !self.android_ready() {
+            return row.opacity(FAINT);
+        }
+        self.live(row, layer.live(), cx, |this, _, cx| {
+            this.open_android_settings(cx)
+        })
+    }
+
     /// Titled rows, each with its value.
     fn value_rows(&self, rows: Vec<(&'static str, String)>) -> Div {
-        self.rows_island(rows.into_iter(), 0., |(title, value), ends| {
+        self.rows_island(rows.into_iter(), |(title, value), ends| {
             self.row(title, None, tr(title), None, ends)
                 .child(self.value(value))
         })
@@ -713,7 +742,7 @@ impl Settings {
             island(&self.look)
                 .children(sizes.into_iter().enumerate().map(|(ix, (title, bytes))| {
                     div()
-                        .when(ix > 0, |row| row.child(self.separator(0.)))
+                        .when(ix > 0, |row| row.child(self.separator()))
                         .child(
                             self.row(title, None, tr(title), None, (ix == 0, false))
                                 .child(self.value(about::bytes(bytes))),
@@ -740,7 +769,7 @@ impl Settings {
         about_rows.push(("Package", package.to_string()));
         parts.push(self.chip_row("About"));
         parts.push(
-            self.rows_island(about_rows.into_iter(), 0., |(title, value), ends| {
+            self.rows_island(about_rows.into_iter(), |(title, value), ends| {
                 self.row(title, None, tr(title), None, ends)
                     .child(self.value(value))
             }),
@@ -822,6 +851,21 @@ impl Settings {
                 }
                 cx.notify();
             });
+        })
+        .detach();
+    }
+
+    fn open_android_settings(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let opened = cx
+                .background_spawn(async { larksdroid::open_settings() })
+                .await;
+            if let Err(why) = opened {
+                let _ = this.update(cx, |view, cx| {
+                    view.note(fill("Android said: {why}", &[("why", &why)]), cx);
+                    cx.notify();
+                });
+            }
         })
         .detach();
     }

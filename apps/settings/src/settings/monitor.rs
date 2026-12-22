@@ -119,7 +119,7 @@ impl Settings {
                 .row("monitor.rate", None, "Refresh rate", None, (false, true))
                 .child(self.value(hertz(monitor.rate)))
                 .child(self.chevron());
-            screen = screen.child(self.separator(0.)).child(self.live(
+            screen = screen.child(self.separator()).child(self.live(
                 rate,
                 layer.live(),
                 cx,

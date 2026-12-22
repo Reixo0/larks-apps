@@ -1,6 +1,6 @@
 //! The About phone page: the phone's model and Larks's version at the top,
-//! then the phone's name and addresses, its storage, its hardware and its
-//! software. The name is the one nearby devices and Android see, renamed
+//! then the phone's name and number, its hardware, its software and its
+//! addresses, in Android's order. The name is the one nearby devices and Android see, renamed
 //! here or on the Bluetooth page; everything else is read, not set.
 
 use larks_look::words::{fill, tr};
@@ -55,19 +55,10 @@ impl Settings {
                 },
             ));
         }
-        if let Some(wifi) = &facts.wifi {
-            phone.push(("Wi-Fi address", wifi.clone()));
-        }
-        if let Some(address) = adapter
-            .map(|adapter| &adapter.address)
-            .filter(|a| !a.is_empty())
-        {
-            phone.push(("Bluetooth address", address.clone()));
-        }
         let rows = std::iter::once(None).chain(phone.into_iter().map(Some));
         let rows: Vec<_> = rows.collect();
         parts.push(self.chip_row("This phone"));
-        parts.push(self.rows_island(rows.into_iter(), 0., |row, ends| {
+        parts.push(self.rows_island(rows.into_iter(), |row, ends| {
             match row {
                 None => {
                     let row = self
@@ -83,11 +74,6 @@ impl Settings {
                     .child(self.value(value)),
             }
         }));
-
-        if let Some((used, all)) = facts.storage {
-            parts.push(self.chip_row("Storage"));
-            parts.push(self.storage_island(used, all));
-        }
 
         let mut hardware: Vec<(&str, String, Option<SharedString>)> = Vec::new();
         if let Some(chip) = &facts.chip {
@@ -121,7 +107,6 @@ impl Settings {
             parts.push(self.chip_row("Hardware"));
             parts.push(self.rows_island(
                 hardware.into_iter(),
-                0.,
                 |(title, value, detail), ends| {
                     self.row(title, None, title, detail, ends)
                         .child(self.value(value))
@@ -150,12 +135,30 @@ impl Settings {
             parts.push(self.chip_row("Software"));
             parts.push(self.rows_island(
                 software.into_iter(),
-                0.,
                 |(title, value, detail), ends| {
                     self.row(title, None, title, detail, ends)
                         .child(self.value(value))
                 },
             ));
+        }
+        let mut identifiers: Vec<(&str, String)> = Vec::new();
+        if let Some(wifi) = &facts.wifi {
+            identifiers.push(("Wi-Fi address", wifi.clone()));
+        }
+        if let Some(address) = adapter
+            .map(|adapter| &adapter.address)
+            .filter(|a| !a.is_empty())
+        {
+            identifiers.push(("Bluetooth address", address.clone()));
+        }
+        if !identifiers.is_empty() {
+            parts.push(self.chip_row("Device identifiers"));
+            parts.push(
+                self.rows_island(identifiers.into_iter(), |(title, value), ends| {
+                    self.row(title, None, title, None, ends)
+                        .child(self.value(value))
+                }),
+            );
         }
         parts
     }
@@ -178,7 +181,7 @@ impl Settings {
             .p(dp(ROW_PAD))
             .pt(dp(22.))
             .pb(dp(20.))
-            .child(self.tile(Icon::Phone, 56.))
+            .child(self.tile(Icon::Smartphone, 56.))
             .child(
                 div()
                     .pt(dp(6.))

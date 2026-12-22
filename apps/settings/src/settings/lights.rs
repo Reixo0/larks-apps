@@ -406,10 +406,10 @@ impl Settings {
         let mut block = div()
             .flex()
             .flex_col()
-            .child(self.separator(0.))
+            .child(self.separator())
             .child(self.swatches(keys, light, live, cx))
             .child(self.picker(keys, live, cx))
-            .child(self.separator(0.))
+            .child(self.separator())
             .child(self.level_row(
                 keys.brightness,
                 None,
@@ -424,7 +424,7 @@ impl Settings {
                     this.slide_light(keys.light, |light| light.brightness = level, done, cx)
                 }),
             ))
-            .child(self.separator(0.))
+            .child(self.separator())
             .child(
                 self.options_row(
                     keys.effect,
@@ -449,7 +449,7 @@ impl Settings {
                 Effect::Breathe => lights::half_period(light.speed, 3000.0, 300.0),
                 _ => lights::half_period(light.speed, 1200.0, 100.0),
             };
-            block = block.child(self.separator(0.)).child(self.slider_row(
+            block = block.child(self.separator()).child(self.slider_row(
                 keys.speed,
                 None,
                 "Speed",
@@ -507,7 +507,7 @@ impl Settings {
             .child(self.chevron());
         block =
             block
-                .child(self.separator(0.))
+                .child(self.separator())
                 .child(self.live(row, live, cx, move |this, _, cx| {
                     let light = this.lights.lights.get(keys.light);
                     let present = present.clone();

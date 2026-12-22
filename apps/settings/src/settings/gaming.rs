@@ -1310,7 +1310,7 @@ impl Settings {
                                         .bg(solid(self.look.accent)),
                                 )
                             });
-                        rows.child(self.separator(0.)).child(self.live(
+                        rows.child(self.separator()).child(self.live(
                             row,
                             live && !recording && state.remap_picker_open,
                             cx,

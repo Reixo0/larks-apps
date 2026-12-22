@@ -13,7 +13,7 @@ use std::time::Duration;
 use larks_look_gpui::{Icon, dp, island};
 use gpui::{Context, Div, SharedString, Window, prelude::*};
 
-use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
+use super::parts::{Fill, Hue, ROW_PAD};
 use super::{Dialog, Layer, Settings};
 use crate::mobile::{self, Data, Link, Modem, Refusal};
 use crate::{about, catalog, clock, wifi};
@@ -59,8 +59,6 @@ const STEPS: [Step; 3] = [
     },
 ];
 
-/// Where a row's separator starts: after its icon tile.
-const SEPARATOR: f32 = ROW_PAD + TILE + ROW_GAP;
 
 /// What dmail's SIM slots are called.
 const SLOTS: [&str; 2] = ["SIM 1", "SIM 2"];
@@ -167,7 +165,7 @@ impl Settings {
             island(&self.look)
                 .child(status)
                 .children(unlock)
-                .child(self.separator(SEPARATOR))
+                .child(self.separator())
                 .child(data),
         ];
 
@@ -303,7 +301,7 @@ impl Settings {
     fn recovery_island(&self, live: bool, cx: &mut Context<Self>) -> Div {
         let state = &self.mobile.state;
         let busy = self.mobile.busy;
-        self.rows_island(STEPS.iter(), 0., |step, ends| {
+        self.rows_island(STEPS.iter(), |step, ends| {
             let possible = match step.id {
                 "reconnect" => state.data_enabled && state.modem != Modem::Failed,
                 "restart-radio" => !matches!(state.modem, Modem::Failed | Modem::Starting),
@@ -344,7 +342,7 @@ impl Settings {
     /// Rows of what dmail reports: a value at the end, or a longer line
     /// under the title.
     fn info_island(&self, rows: Vec<Info>) -> Div {
-        self.rows_island(rows.into_iter(), 0., |info, ends| match info {
+        self.rows_island(rows.into_iter(), |info, ends| match info {
             Info::Value(title, value) => self
                 .row(title, None, title, None, ends)
                 .child(self.value(value)),
@@ -414,6 +412,58 @@ impl Settings {
 
     /// Turns mobile data on or off; the switch moves at once, and back if
     /// dmail says no.
+    /// Whether the modem service answers, which keeps the switch.
+    pub(super) fn has_airplane(&self) -> bool {
+        self.mobile.read && self.mobile.link.is_some()
+    }
+
+    /// The airplane mode switch, among the network's pages.
+    pub(super) fn airplane_row(
+        &self,
+        ends: (bool, bool),
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let on = self.mobile.state.airplane;
+        let row = self
+            .nav_row(
+                "airplane",
+                (Icon::Airplane, Hue::of("network")),
+                "Airplane mode",
+                tr(if on { "On" } else { "Off" }),
+                ends,
+            )
+            .child(self.toggle(on));
+        self.live(row, layer.live(), cx, move |this, _, cx| {
+            this.set_airplane(!on, cx)
+        })
+    }
+
+    /// Turns the modem's radio off or on. Larks's shell sees dmail's switch
+    /// change and turns Wi-Fi and Bluetooth off or on with it, as from the
+    /// quick settings.
+    fn set_airplane(&mut self, on: bool, cx: &mut Context<Self>) {
+        let Some(link) = self.mobile.link.clone() else {
+            return;
+        };
+        self.mobile.state.airplane = on;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            if let Err(refusal) = link.set_airplane(on).await {
+                let _ = this.update(cx, |view, cx| {
+                    view.mobile.state.airplane = !on;
+                    let failed = if on {
+                        "Could not turn airplane mode on: {why}"
+                    } else {
+                        "Could not turn airplane mode off: {why}"
+                    };
+                    view.note(fill(failed, &[("why", &say(said(&refusal)))]), cx);
+                });
+            }
+        })
+        .detach();
+    }
+
     fn set_mobile_data(&mut self, on: bool, cx: &mut Context<Self>) {
         let Some(link) = self.mobile.link.clone() else {
             return;

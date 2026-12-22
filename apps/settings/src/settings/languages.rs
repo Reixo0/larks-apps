@@ -304,7 +304,7 @@ impl Settings {
         let target = self.drag_target(&on);
         let mut parts = vec![self.chip_row("Keyboard languages & layouts")];
         parts.push(
-            self.rows_island(rows.into_iter(), 0., |(ix, id, pending), ends| {
+            self.rows_island(rows.into_iter(), |(ix, id, pending), ends| {
                 let name = self.language_name(&id);
                 let layout = self
                     .known(&id)
@@ -668,7 +668,7 @@ impl Settings {
         }
         let this_id = id.to_owned();
         parts.push(
-            self.rows_island(rows.into_iter(), 0., |other, ends| match other {
+            self.rows_island(rows.into_iter(), |other, ends| match other {
                 None => {
                     let detail = if others.is_empty() {
                         "Add another keyboard to get its word suggestions here too"
@@ -792,7 +792,7 @@ impl Settings {
         all.sort_by(|a, b| a.2.cmp(&b.2));
 
         let list = |rows: Vec<Row>, cx: &mut Context<Self>| {
-            self.rows_island(rows.into_iter(), 0., |(id, name, _, detail), ends| {
+            self.rows_island(rows.into_iter(), |(id, name, _, detail), ends| {
                 let row = self.row(
                     SharedString::from(format!("language.add.{id}")),
                     None,

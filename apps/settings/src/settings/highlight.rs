@@ -158,7 +158,7 @@ impl Settings {
         highlight.scrolled = progress >= 1.0;
     }
 
-    /// The light behind `section`'s rows while it is the one asked for.
+    /// The light over `section`'s rows while it is the one asked for.
     pub(super) fn highlight_fill(&self, section: &'static Section) -> Option<Div> {
         let highlight = self.highlight.as_ref()?;
         if !section.items.iter().any(|item| item.key == highlight.key) {
@@ -181,13 +181,13 @@ mod tests {
 
     #[test]
     fn a_page_argument_may_name_a_row() {
-        let arg = "homescreen:homescreen.glancetime";
-        assert_eq!(target(arg), Some(("homescreen", "homescreen.glancetime")));
+        let arg = "glance:glance.time";
+        assert_eq!(target(arg), Some(("glance", "glance.time")));
         assert!(matches!(
             start_screen(arg),
-            Some(Screen::Page(page)) if page.id == "homescreen"
+            Some(Screen::Page(page)) if page.id == "glance"
         ));
-        for arg in ["homescreen", "homescreen:", "homescreen:nope", "nope:x"] {
+        for arg in ["glance", "glance:", "glance:nope", "nope:x"] {
             assert_eq!(target(arg), None, "{arg}");
         }
     }
@@ -198,12 +198,12 @@ mod tests {
         let Content::Settings(sections) = page.content else {
             panic!("home settings are a list");
         };
-        let (_, part) = find(page, "homescreen.glancetime").unwrap();
+        let (_, part) = find(page, "homescreen.optlock").unwrap();
         let titles: Vec<Option<&str>> = sections
             .iter()
             .flat_map(|section| section.title.map(Some).into_iter().chain([None]))
             .collect();
-        assert_eq!(titles[part], Some("At a Glance"));
+        assert_eq!(titles[part], Some("Show in the home options menu"));
     }
 
     #[test]

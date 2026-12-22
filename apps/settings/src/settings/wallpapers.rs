@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-use larks_look::INSET;
 use larks_look::words::fill;
 use larks_look_gpui::{Icon, dp, icon, island, say, solid};
 use gpui::{
@@ -187,7 +186,7 @@ impl Settings {
         }));
         if separate {
             let picked = usize::from(self.wallpapers.target == Target::Lock);
-            island = island.child(self.separator(0.)).child(self.options_row(
+            island = island.child(self.separator()).child(self.options_row(
                 "wallpaper.target",
                 "Changing",
                 None,
@@ -284,7 +283,7 @@ impl Settings {
                 )
                 .child(self.chevron());
             list = list
-                .when(ix > 0, |list| list.child(self.separator(0.)))
+                .when(ix > 0, |list| list.child(self.separator()))
                 .child(self.live(row, live, cx, move |this, _, cx| {
                     this.read_files(Some(folder.clone()), cx)
                 }));
@@ -643,7 +642,7 @@ impl Settings {
         picked: bool,
         width: f32,
     ) -> Stateful<Div> {
-        let inner = width - 2.0 * INSET - 2.0 * f32::from(dp(PAD));
+        let inner = width - 2.0 * f32::from(dp(super::GUTTER)) - 2.0 * f32::from(dp(PAD));
         let tile_width = (inner - (COLUMNS - 1) as f32 * f32::from(dp(GAP))) / COLUMNS as f32;
         let tile_height = tile_width * 585.0 / 270.0;
         let radius = px((self.look.group_radius() - f32::from(dp(PAD))).max(6.0));

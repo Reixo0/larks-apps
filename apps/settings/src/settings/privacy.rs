@@ -26,8 +26,6 @@ use gpui::{Context, Div, SharedString, prelude::*};
 use serde_json::{Map, Value};
 
 use super::page::FAINT;
-use super::parts::{ROW_GAP, ROW_PAD};
-use super::system::APP_ICON;
 use super::{Layer, Settings};
 use crate::apps::App;
 use crate::catalog::Section;
@@ -195,7 +193,6 @@ impl Settings {
         let mut parts = vec![self.chip_row("Access")];
         parts.push(self.rows_island(
             KINDS.iter().enumerate(),
-            ROW_PAD,
             |(ix, &(kind, title, glyph, _)), ends| {
                 let on = state.on(kind);
                 let detail: SharedString = if !state.present {
@@ -229,7 +226,7 @@ impl Settings {
             }
             parts.push(self.chip_row(chip));
             parts.push(
-                self.rows_island(apps.iter(), ROW_PAD + APP_ICON + ROW_GAP, |app, ends| {
+                self.rows_island(apps.iter(), |app, ends| {
                     let on = state.app_on(kind, app);
                     let row = match self.installed_app(kind, app) {
                         Some(installed) => self.app_row(installed, ends),

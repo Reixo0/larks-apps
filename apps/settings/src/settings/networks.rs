@@ -12,12 +12,10 @@ use std::rc::Rc;
 use larks_look_gpui::{Icon, dp, icon, island, solid};
 use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*};
 
-use super::parts::{Fill, ROW_GAP, ROW_PAD, TILE};
+use super::parts::{Fill, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::wifi::{self, Address, Metered, Phase, Security};
 
-/// Where a row's separator starts: after its icon tile.
-const SEPARATOR: f32 = ROW_PAD + TILE + ROW_GAP;
 
 const METERED: [(Metered, &str); 3] = [
     (Metered::Auto, "Detect automatically"),
@@ -34,7 +32,7 @@ const ADDRESSES: [(Address, &str); 3] = [
 /// Signal bars for a strength in percent.
 fn signal(strength: u8) -> Icon {
     match wifi::bars(strength) {
-        4 => Icon::Wifi,
+        4 => Icon::WifiFull,
         3 => Icon::WifiGood,
         2 => Icon::WifiFair,
         _ => Icon::WifiWeak,
@@ -134,7 +132,7 @@ impl Settings {
             }
         });
         let mut parts = vec![island(&self.look).child(switch).children(
-            current.map(|current| div().child(self.separator(SEPARATOR)).child(current)),
+            current.map(|current| div().child(self.separator()).child(current)),
         )];
 
         if enabled {
@@ -147,7 +145,7 @@ impl Settings {
             } else {
                 parts.push(self.chip_row("Networks"));
                 parts.push(
-                    self.rows_island(state.networks.iter(), SEPARATOR, |network, ends| {
+                    self.rows_island(state.networks.iter(), |network, ends| {
                         self.network_row(network, ends, live, cx)
                     }),
                 );
@@ -185,7 +183,7 @@ impl Settings {
         });
         parts.push(
             island(&self.look).child(saved).children(
-                hidden.map(|hidden| div().child(self.separator(SEPARATOR)).child(hidden)),
+                hidden.map(|hidden| div().child(self.separator()).child(hidden)),
             ),
         );
         parts
@@ -257,7 +255,7 @@ impl Settings {
             (!current, !near, saved.name.to_lowercase())
         });
         vec![
-            self.rows_island(saved.into_iter(), SEPARATOR, |saved, ends| {
+            self.rows_island(saved.into_iter(), |saved, ends| {
                 let (glyph, status) = self.standing(&saved.id);
                 let mut detail = format!("{} · {}", say(status), say(saved.security.label()));
                 if !saved.autoconnect {
@@ -436,7 +434,7 @@ impl Settings {
             }
             parts.push(self.chip_row("Connection"));
             parts.push(
-                self.rows_island(info.into_iter(), 0., |(title, value), ends| {
+                self.rows_island(info.into_iter(), |(title, value), ends| {
                     self.row(title, None, title, None, ends)
                         .child(self.value(value))
                 }),
@@ -541,7 +539,7 @@ impl Settings {
             .into_iter()
             .enumerate()
             .map(|(ix, row)| row.when(ix + 1 == count, |row| row.rounded_b(radius)));
-        parts.push(self.rows_island(rows, 0., |row, _| row));
+        parts.push(self.rows_island(rows, |row, _| row));
         parts
     }
 
