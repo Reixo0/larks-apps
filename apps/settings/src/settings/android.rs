@@ -832,12 +832,17 @@ impl Settings {
         let Some(android) = app.android.clone() else {
             return;
         };
+        let link = self.larks.link.clone();
         self.android.busy = Some((android.package.clone(), "Opening…"));
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let package = android.package.clone();
             let opened = cx
                 .background_spawn(async move { larksdroid::open(&android) })
                 .await;
+            if opened.is_ok() {
+                let _ = link.bring_forward(&package).await;
+            }
             let _ = this.update(cx, |view, cx| {
                 view.android.busy = None;
                 if let Err(why) = opened {
@@ -856,10 +861,14 @@ impl Settings {
     }
 
     fn open_android_settings(&mut self, cx: &mut Context<Self>) {
+        let link = self.larks.link.clone();
         cx.spawn(async move |this, cx| {
             let opened = cx
                 .background_spawn(async { larksdroid::open_settings() })
                 .await;
+            if opened.is_ok() {
+                let _ = link.bring_forward(larksdroid::SETTINGS).await;
+            }
             if let Err(why) = opened {
                 let _ = this.update(cx, |view, cx| {
                     view.note(fill("Android said: {why}", &[("why", &why)]), cx);

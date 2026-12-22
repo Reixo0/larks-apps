@@ -10,11 +10,10 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use larks_look::{Tween, decelerate, motion};
-use larks_look_gpui::{dp, island, solid};
-use gpui::{Context, Div, Transformation, div, prelude::*, px, radians};
+use larks_look_gpui::dp;
+use gpui::{Context, Div, div, prelude::*};
 use serde_json::{Value, json};
 
-use super::parts::ROW_PAD;
 use super::{Layer, Settings};
 
 /// The program that acts on the slider; the page shows only with it.
@@ -110,7 +109,7 @@ impl Settings {
         let state = &self.slider;
         let live = layer.live();
         let now = Instant::now();
-        let mut parts = vec![island(&self.look).child(self.options_row(
+        let mut parts = vec![self.cards().child(self.options_row(
             "slider.action",
             "When slid on",
             Some("Sliding it back undoes it".into()),
@@ -125,7 +124,7 @@ impl Settings {
             }),
         ))];
         if state.action == 0 {
-            parts.push(island(&self.look).child(self.level_row(
+            parts.push(self.cards().child(self.level_row(
                 "slider.strength",
                 None,
                 "Flashlight strength",
@@ -154,25 +153,13 @@ impl Settings {
             .app
             .as_ref()
             .and_then(|id| self.installed.apps.iter().find(|app| &app.id == id));
-        let radius = px(self.look.group_radius());
-        let header = div()
-            .id("slider.app")
-            .flex()
-            .items_center()
-            .gap(dp(8.))
-            .px(dp(ROW_PAD))
-            .py(dp(12.))
-            .rounded_t(radius)
-            .when(opened <= 0.0, |row| row.rounded_b(radius))
-            .child(
-                self.chevron()
-                    .with_transformation(Transformation::rotate(radians(
-                        (90.0 * opened).to_radians(),
-                    ))),
-            )
-            .child(div().flex_1().child(self.text_column("App", None)))
-            .child(self.value(picked.map_or("None".to_owned(), |app| app.name.clone())));
-        let mut list = island(&self.look).child(self.live(header, live, cx, |this, _, cx| {
+        let header = self.unfolding_row(
+            "slider.app",
+            "App",
+            picked.map_or("None".to_owned(), |app| app.name.clone()),
+            opened,
+        );
+        let mut list = self.cards().child(self.live(header, live, cx, |this, _, cx| {
             let open = !this.slider.open;
             this.slider.open = open;
             this.slider.flip = Some((
@@ -187,21 +174,15 @@ impl Settings {
             let rows = apps
                 .iter()
                 .enumerate()
-                .fold(div().flex().flex_col(), |rows, (ix, app)| {
+                .fold(self.cards(), |rows, (ix, app)| {
                     let chosen = state.app.as_deref() == Some(app.id.as_str());
                     let id = app.id.clone();
                     let row = self
                         .app_row(app, (false, ix + 1 == count))
                         .when(chosen, |row| {
-                            row.child(
-                                div()
-                                    .flex_none()
-                                    .size(dp(10.))
-                                    .rounded_full()
-                                    .bg(solid(self.look.accent)),
-                            )
+                            row.child(self.picked_mark())
                         });
-                    rows.child(self.separator()).child(self.live(
+                    rows.child(self.live(
                         row,
                         live && self.slider.open,
                         cx,
@@ -221,7 +202,6 @@ impl Settings {
                     .child(rows),
             );
         }
-        parts.push(self.chip_row("App"));
         parts.push(list);
         parts
     }

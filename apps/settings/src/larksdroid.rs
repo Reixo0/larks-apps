@@ -342,9 +342,6 @@ pub fn details(package: &str) -> Result<Details, String> {
 
 /// Does `action` to the app `package`.
 pub fn act(package: &str, action: Action) -> Result<(), String> {
-    if action == Action::Settings {
-        close_settings();
-    }
     ask(json!({
         "command": "application_action",
         "package": package,
@@ -368,24 +365,15 @@ pub fn open(app: &crate::apps::Android) -> Result<(), String> {
     ask(request).map(drop)
 }
 
-/// Closes Android's Settings. Larks brings a minimized window back only for a
-/// tap of its own, while a new window always shows, so ours starts afresh.
-fn close_settings() {
-    let _ = ask(json!({
-        "command": "application_action",
-        "package": "com.android.settings",
-        "user": 0,
-        "action": Action::Stop.wire(),
-    }));
-}
+/// Android's own Settings app.
+pub const SETTINGS: &str = "com.android.settings";
 
 /// Opens Android's own Settings app.
 pub fn open_settings() -> Result<(), String> {
-    close_settings();
     ask(json!({
         "command": "launch",
         "spec": SPEC,
-        "package": "com.android.settings",
+        "package": SETTINGS,
         "user": 0,
     }))
     .map(drop)

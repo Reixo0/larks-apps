@@ -16,12 +16,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use larks_look::{Tween, decelerate, motion};
-use larks_look_gpui::{Icon, dp, icon, island, say, solid};
-use gpui::{Context, Div, SharedString, Transformation, div, prelude::*, px, radians};
+use larks_look_gpui::{Icon, dp, icon, say, solid};
+use gpui::{Context, Div, SharedString, div, prelude::*};
 use serde_json::{Value, json};
 
 use super::page::FAINT;
-use super::parts::ROW_PAD;
+use super::parts::ICON;
 use super::{Layer, Screen, Settings};
 
 const TRIGGER_ROLES: &[&str] = &["Separate", "DualSense", "Touch map"];
@@ -940,7 +940,7 @@ impl Settings {
             state.trigger_role
         };
 
-        let ctrl_island = island(&self.look)
+        let ctrl_island = self.cards()
             .child(self.live(vds_row, live, cx, |this, window, cx| {
                 this.open(Screen::VirtualDualSense, window, cx)
             }))
@@ -987,7 +987,7 @@ impl Settings {
             .map(|&f| format_hz(f))
             .unwrap_or_else(|| "Max".into());
 
-        let perf_island = island(&self.look)
+        let perf_island = self.cards()
             .child(self.slider_row(
                 "gaming.cpu0_max",
                 None,
@@ -1105,7 +1105,7 @@ impl Settings {
             )
             .child(self.switch(f32::from(u8::from(enabled))));
         parts.push(
-            island(&self.look).child(self.live(master_row, live, cx, move |this, _, cx| {
+            self.cards().child(self.live(master_row, live, cx, move |this, _, cx| {
                 this.gaming.emulator_enabled = !enabled;
                 this.keep_gaming(cx);
             })),
@@ -1134,7 +1134,7 @@ impl Settings {
             )
             .child(self.switch(f32::from(u8::from(haptics))));
 
-        let opts_island = island(&self.look)
+        let opts_island = self.cards()
             .when(!enabled, |d| d.opacity(FAINT))
             .child(self.live(gyro_row, active, cx, move |this, _, cx| {
                 this.gaming.phone_gyro = !gyro;
@@ -1160,13 +1160,13 @@ impl Settings {
                 (true, true),
             );
             parts.push(
-                island(&self.look)
+                self.cards()
                     .when(!enabled, |d| d.opacity(FAINT))
                     .child(empty_row),
             );
         } else {
             let count = state.controllers.len();
-            let mut dev_island = island(&self.look).when(!enabled, |d| d.opacity(FAINT));
+            let mut dev_island = self.cards().when(!enabled, |d| d.opacity(FAINT));
             let secondary = solid(self.look.palette.secondary);
             for (ix, dev) in state.controllers.iter().enumerate() {
                 let first = ix == 0;
@@ -1180,9 +1180,9 @@ impl Settings {
                 let remove_btn = div()
                     .id(("gaming.ctrl.rm", ix))
                     .flex_none()
-                    .p(dp(6.))
-                    .rounded(dp(8.))
-                    .child(icon(Icon::Delete, dp(18.), secondary))
+                    .p(dp(8.))
+                    .rounded_full()
+                    .child(icon(Icon::Delete, dp(ICON), secondary))
                     .when(active, |el| {
                         el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -1244,26 +1244,14 @@ impl Settings {
         let active_style = active_ctrl.map_or(ButtonStyle::Xbox, |c| c.style);
 
         if let Some(ctrl) = active_ctrl {
-            let radius = px(self.look.group_radius());
-            let header = div()
-                .id("gaming.remap.profile")
-                .flex()
-                .items_center()
-                .gap(dp(8.))
-                .px(dp(ROW_PAD))
-                .py(dp(12.))
-                .rounded_t(radius)
-                .when(opened <= 0.0, |row| row.rounded_b(radius))
-                .child(
-                    self.chevron()
-                        .with_transformation(Transformation::rotate(radians(
-                            (90.0 * opened).to_radians(),
-                        ))),
-                )
-                .child(div().flex_1().child(self.text_column("Controller", None)))
-                .child(self.value(ctrl.name.clone()));
+            let header = self.unfolding_row(
+                "gaming.remap.profile",
+                "Controller",
+                ctrl.name.clone(),
+                opened,
+            );
 
-            let mut picker_island = island(&self.look).child(self.live(
+            let mut picker_island = self.cards().child(self.live(
                 header,
                 live && !recording,
                 cx,
@@ -1281,7 +1269,7 @@ impl Settings {
             if opened > 0.0 {
                 let count = state.controllers.len();
                 let rows = state.controllers.iter().enumerate().fold(
-                    div().flex().flex_col(),
+                    self.cards(),
                     |rows, (ix, dev)| {
                         let chosen = ix == state.remap_controller_idx;
                         let detail = format!(
@@ -1302,15 +1290,9 @@ impl Settings {
                                 (false, ix + 1 == count),
                             )
                             .when(chosen, |row| {
-                                row.child(
-                                    div()
-                                        .flex_none()
-                                        .size(dp(10.))
-                                        .rounded_full()
-                                        .bg(solid(self.look.accent)),
-                                )
+                                row.child(self.picked_mark())
                             });
-                        rows.child(self.separator()).child(self.live(
+                        rows.child(self.live(
                             row,
                             live && !recording && state.remap_picker_open,
                             cx,
@@ -1335,7 +1317,7 @@ impl Settings {
             }
             parts.push(picker_island);
 
-            let style_island = island(&self.look).child(self.options_row(
+            let style_island = self.cards().child(self.options_row(
                 "gaming.remap.style",
                 "Button labels",
                 Some("Match the labels printed on this controller".into()),
@@ -1365,7 +1347,7 @@ impl Settings {
                 Some("Connect a controller to create its remap profile".into()),
                 (true, true),
             );
-            parts.push(island(&self.look).child(empty_prof));
+            parts.push(self.cards().child(empty_prof));
         }
 
         // Active remaps for this controller
@@ -1384,10 +1366,10 @@ impl Settings {
                 Some("Add one below to bind a button or combo to a DualSense action".into()),
                 (true, true),
             );
-            parts.push(island(&self.look).child(empty_row));
+            parts.push(self.cards().child(empty_row));
         } else {
             let count = matching.len();
-            let mut list_island = island(&self.look);
+            let mut list_island = self.cards();
             for (pos, (real_ix, remap)) in matching.into_iter().enumerate() {
                 let first = pos == 0;
                 let last = pos + 1 == count;
@@ -1396,9 +1378,9 @@ impl Settings {
                 let remove_btn = div()
                     .id(("gaming.remap.rm", real_ix))
                     .flex_none()
-                    .p(dp(6.))
-                    .rounded(dp(8.))
-                    .child(icon(Icon::Delete, dp(18.), secondary))
+                    .p(dp(8.))
+                    .rounded_full()
+                    .child(icon(Icon::Delete, dp(ICON), secondary))
                     .when(live, |el| {
                         el.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -1473,7 +1455,7 @@ impl Settings {
                     .child(say(if recording { "Cancel" } else { "Record" })),
             );
 
-        let add_island = island(&self.look)
+        let add_island = self.cards()
             .child(self.options_row(
                 "gaming.remap.act1",
                 "Action to emulate",

@@ -8,16 +8,16 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use larks_look::mobile::TOUCH;
-use larks_look::{Tween, decelerate, lerp, lerp_rgb, motion, stagger};
-use larks_look_gpui::{Icon, control_fill, dp, island, solid};
+use larks_look::{Tween, decelerate, lerp, motion, stagger};
+use larks_look_gpui::{Icon, dp, solid};
 use gpui::{
     Context, DispatchPhase, Div, ElementId, HitboxBehavior, Hsla, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Stateful, TouchDragEvent, TouchPhase, Transformation,
-    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, radians, relative,
+    MouseMoveEvent, MouseUpEvent, Pixels, Stateful, TouchDragEvent, TouchPhase,
+    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
 
 use super::page::FAINT;
-use super::parts::ROW_PAD;
+use super::parts::{CARD_CORNER, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::lights::{self, Effect, FAN, Light, Lights};
 
@@ -260,7 +260,7 @@ impl Settings {
                 )
                 .child(self.chevron());
             parts.push(
-                island(&self.look).child(self.live(row, live, cx, |this, window, cx| {
+                self.cards().child(self.live(row, live, cx, |this, window, cx| {
                     this.open(Screen::LightEffects, window, cx)
                 })),
             );
@@ -288,7 +288,7 @@ impl Settings {
                 )
                 .child(self.switch(state.level(Flip::Zones, FAN, separate, 0, now)));
             parts.push(
-                island(&self.look).child(self.live(row, live, cx, move |this, _, cx| {
+                self.cards().child(self.live(row, live, cx, move |this, _, cx| {
                     this.set_fan_zones_separate(!separate, cx)
                 })),
             );
@@ -354,7 +354,13 @@ impl Settings {
         } else {
             keys.title
         };
+        // Each half of the header takes the card's corners for its press.
         let radius = px(self.look.group_radius());
+        let foot = if opened > 0.0 {
+            dp(CARD_CORNER).min(radius)
+        } else {
+            radius
+        };
         let name = div()
             .id(keys.header)
             .flex_1()
@@ -364,23 +370,19 @@ impl Settings {
             .pl(dp(ROW_PAD))
             .py(dp(12.))
             .rounded_tl(radius)
-            .when(opened <= 0.0, |name| name.rounded_bl(radius))
-            .child(
-                self.chevron()
-                    .with_transformation(Transformation::rotate(radians(
-                        (90.0 * opened).to_radians(),
-                    ))),
-            )
-            .child(self.text_column(title, None));
+            .rounded_bl(foot)
+            .child(self.text_column(title, None))
+            .child(self.turned_chevron(opened));
         let switch = div()
             .id(keys.on)
             .flex_none()
             .px(dp(ROW_PAD))
             .py(dp(12.))
             .rounded_tr(radius)
-            .when(opened <= 0.0, |switch| switch.rounded_br(radius))
+            .rounded_br(foot)
             .child(self.switch(lit));
-        let header = div()
+        let header = self
+            .card(div().id((keys.header, 0usize)), (true, opened <= 0.0))
             .flex()
             .items_center()
             .child(self.live(name, live, cx, move |this, _, cx| {
@@ -395,7 +397,7 @@ impl Settings {
                 this.animate_light(Flip::On, keys.light, !on);
                 this.change_light(keys.light, |light| light.on = !on, cx)
             }));
-        let island = island(&self.look).child(header);
+        let island = self.cards().child(header);
         // Kept while it closes, fading
         if opened <= 0.0 {
             return island;
@@ -403,13 +405,15 @@ impl Settings {
         // The controls answer only while the light is on
         let live = live && on && open;
         let event = keys.light.starts_with(lights::EVENT);
-        let mut block = div()
+        let color = self
+            .card(div().id((keys.swatches, 0usize)), (false, false))
             .flex()
             .flex_col()
-            .child(self.separator())
             .child(self.swatches(keys, light, live, cx))
-            .child(self.picker(keys, live, cx))
-            .child(self.separator())
+            .child(self.picker(keys, live, cx));
+        let mut block = self
+            .cards()
+            .child(color)
             .child(self.level_row(
                 keys.brightness,
                 None,
@@ -424,7 +428,6 @@ impl Settings {
                     this.slide_light(keys.light, |light| light.brightness = level, done, cx)
                 }),
             ))
-            .child(self.separator())
             .child(
                 self.options_row(
                     keys.effect,
@@ -449,7 +452,7 @@ impl Settings {
                 Effect::Breathe => lights::half_period(light.speed, 3000.0, 300.0),
                 _ => lights::half_period(light.speed, 1200.0, 100.0),
             };
-            block = block.child(self.separator()).child(self.slider_row(
+            block = block.child(self.slider_row(
                 keys.speed,
                 None,
                 "Speed",
@@ -507,7 +510,6 @@ impl Settings {
             .child(self.chevron());
         block =
             block
-                .child(self.separator())
                 .child(self.live(row, live, cx, move |this, _, cx| {
                     let light = this.lights.lights.get(keys.light);
                     let present = present.clone();
@@ -542,36 +544,6 @@ impl Settings {
         let millis = if to { motion::IN } else { motion::OUT };
         let tween = self.look.tween(millis);
         self.lights.flips.insert((flip, light), (to, tween));
-    }
-
-    /// An on or off switch `level` of the way on: the knob slides and the
-    /// track takes the accent.
-    pub(super) fn switch(&self, level: f32) -> Div {
-        let knob = lerp_rgb(self.look.palette.secondary, self.look.on_accent, level);
-        div()
-            .flex_none()
-            .relative()
-            .w(dp(45.))
-            .h(dp(26.))
-            .rounded_full()
-            .bg(control_fill(&self.look))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded_full()
-                    .bg(solid(self.look.accent))
-                    .opacity(level),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .top(dp(3.))
-                    .left(dp(lerp(3.0, 22.0, level)))
-                    .size(dp(20.))
-                    .rounded_full()
-                    .bg(solid(knob)),
-            )
     }
 
     /// The colour swatches, the light's colour ringed.

@@ -28,7 +28,7 @@ const CIRCLE: f32 = 36.0;
 /// face each other there (settingslib_expressive_space_extrasmall1,
 /// settingslib_expressive_radius_extrasmall2).
 const CARD_GAP: f32 = 2.0;
-const CARD_CORNER: f32 = 4.0;
+pub(super) const CARD_CORNER: f32 = 4.0;
 
 /// The colours of a page's circle, Android's homepage_*_bg and _fg: the
 /// circle in the dark and in the light appearance, and what is on it.
@@ -478,36 +478,68 @@ impl Settings {
 
     /// An on or off switch, as Material's: a check or a cross on its knob.
     pub(super) fn toggle(&self, on: bool) -> Div {
+        self.switch(f32::from(u8::from(on)))
+    }
+
+    /// The same switch `level` of the way on, for one that slides.
+    pub(super) fn switch(&self, level: f32) -> Div {
         let palette = &self.look.palette;
-        let (track, edge, knob, glyph, ink) = if on {
-            let accent = self.look.accent;
-            (accent, accent, self.look.on_accent, Icon::Check, accent)
+        let accent = self.look.accent;
+        let mix = |off, on| solid(lerp_rgb(off, on, level));
+        let glyph = if level >= 0.5 {
+            Icon::Check
         } else {
-            let edge = palette.secondary;
-            (palette.canvas, edge, edge, Icon::Close, palette.canvas)
+            Icon::Close
         };
         div()
             .flex_none()
+            .relative()
             .w(dp(52.))
             .h(dp(32.))
-            .px(dp(2.))
-            .flex()
-            .items_center()
-            .when(on, |toggle| toggle.justify_end())
             .rounded_full()
-            .bg(solid(track))
+            .bg(mix(palette.canvas, accent))
             .border(dp(2.))
-            .border_color(solid(edge))
+            .border_color(mix(palette.secondary, accent))
             .child(
                 div()
+                    .absolute()
+                    .top(dp(2.))
+                    .left(dp(2. + 20. * level))
                     .size(dp(24.))
                     .flex()
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(solid(knob))
-                    .child(icon(glyph, dp(16.), solid(ink))),
+                    .bg(mix(palette.secondary, self.look.on_accent))
+                    .child(icon(glyph, dp(16.), mix(palette.canvas, accent))),
             )
+    }
+
+    /// A row that unfolds a list under it, `opened` of the way: its title
+    /// and what is picked, the chevron turning down.
+    pub(super) fn unfolding_row(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        picked: impl Into<SharedString>,
+        opened: f32,
+    ) -> Stateful<Div> {
+        self.row(id, None, title, None, (true, opened <= 0.0))
+            .child(self.value(picked))
+            .child(self.turned_chevron(opened))
+    }
+
+    /// The chevron, `opened` of the way from right to down.
+    pub(super) fn turned_chevron(&self, opened: f32) -> gpui::Svg {
+        self.chevron()
+            .with_transformation(gpui::Transformation::rotate(gpui::radians(
+                (90.0 * opened).to_radians(),
+            )))
+    }
+
+    /// The mark on the picked row of a list.
+    pub(super) fn picked_mark(&self) -> gpui::Svg {
+        icon(Icon::Check, dp(ICON), solid(self.look.accent))
     }
 
     /// `element` with its press and `action`, on the shown screen.

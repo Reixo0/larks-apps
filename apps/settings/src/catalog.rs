@@ -1777,11 +1777,15 @@ pub fn shown(page: &Page) -> bool {
 /// The pages the home screen leads to, in its order, each followed by the
 /// pages in it.
 pub fn listed() -> impl Iterator<Item = &'static Page> {
+    grouped().filter(|page| shown(page))
+}
+
+/// The same pages, also those this phone has nothing for.
+fn grouped() -> impl Iterator<Item = &'static Page> {
     GROUPS
         .iter()
         .flat_map(|pages| *pages)
         .flat_map(|page| std::iter::once(page).chain(held(page)))
-        .filter(|page| shown(page))
 }
 
 /// The pages in `page`.
@@ -1794,7 +1798,9 @@ fn held(page: &'static Page) -> &'static [Page] {
 
 /// The page with id `id`, if it opens.
 pub fn page(id: &str) -> Option<&'static Page> {
-    every_page().find(|page| page.id == id && !matches!(page.content, Content::Unavailable))
+    grouped()
+        .chain(SUB_PAGES.iter().map(|(_, page)| page))
+        .find(|page| page.id == id && !matches!(page.content, Content::Unavailable))
 }
 
 /// The listed pages and the pages opened from their rows.
@@ -2021,109 +2027,109 @@ static SUB_PAGES: &[(&str, Page)] = &[
             summary: "Show a dynamic chip in the status bar for live events",
             content: Content::Settings(&[
                 lead(&[
-                    item("dynamicbar.on", "Dynamic Bar", Kind::Toggle(false))
+                    item("statusbar.dynamicbar.on", "Dynamic Bar", Kind::Toggle(false))
                         .detail("Smart status bar chip for active events like recording, media, timers, and more")
                         .larks("statusBar.dynamicBar"),
-                    item("dynamicbar.keyguard", "Dynamic Bar on lock screen", Kind::Toggle(true))
+                    item("statusbar.dynamicbar.keyguard", "Dynamic Bar on lock screen", Kind::Toggle(true))
                         .detail("Replace the keyguard indication with a Dynamic Bar chip on the lock screen")
                         .larks("statusBar.dynamicBarKeyguard")
-                        .only("dynamicbar.on", &[1]),
+                        .only("statusbar.dynamicbar.on", &[1]),
                     item(
-                        "dynamicbar.keyguardbattery",
+                        "statusbar.dynamicbar.keyguardbattery",
                         "Battery info on lock screen",
                         Kind::Choice(&["Never show", "Only when charging", "Always show"], 1),
                     )
                     .from(Source::Numbers("statusBar.dynamicBarKeyguardBattery", &[0, 1, 2]))
-                    .only("dynamicbar.keyguard", &[1]),
+                    .only("statusbar.dynamicbar.keyguard", &[1]),
                 ]),
                 section(
                     "Events",
                     &[
-                item("dynamicbar.event.audiorecording", "Audio recording", Kind::Toggle(true))
+                item("statusbar.dynamicbar.event.audiorecording", "Audio recording", Kind::Toggle(true))
                     .detail("Voice recorder and audio capture")
                     .larks("statusBar.dynamicBarEventAudiorecording")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.media", "Media playback", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.media", "Media playback", Kind::Toggle(true))
                     .detail("Now playing music and audio controls")
                     .larks("statusBar.dynamicBarEventMedia")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.call", "Ongoing call", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.call", "Ongoing call", Kind::Toggle(true))
                     .detail("Incoming and active calls")
                     .larks("statusBar.dynamicBarEventCall")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.notification", "Notifications", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.notification", "Notifications", Kind::Toggle(true))
                     .detail("Incoming notification alerts")
                     .larks("statusBar.dynamicBarEventNotification")
-                    .only("dynamicbar.on", &[1]),
+                    .only("statusbar.dynamicbar.on", &[1]),
                 item(
-                    "dynamicbar.compact",
+                    "statusbar.dynamicbar.compact",
                     "Compact notifications",
                     Kind::Toggle(true),
                 )
                 .detail("Show notifications as a small chip first; tap to expand")
                 .larks("statusBar.dynamicBarCompactNotifications")
-                .only("dynamicbar.event.notification", &[1]),
-                item("dynamicbar.event.timer", "Timer", Kind::Toggle(true))
+                .only("statusbar.dynamicbar.event.notification", &[1]),
+                item("statusbar.dynamicbar.event.timer", "Timer", Kind::Toggle(true))
                     .detail("Countdown timer from the Clock app")
                     .larks("statusBar.dynamicBarEventTimer")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.stopwatch", "Stopwatch", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.stopwatch", "Stopwatch", Kind::Toggle(true))
                     .detail("Running stopwatch from the Clock app")
                     .larks("statusBar.dynamicBarEventStopwatch")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.alarm", "Alarm", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.alarm", "Alarm", Kind::Toggle(true))
                     .detail("Ringing and upcoming alarms")
                     .larks("statusBar.dynamicBarEventAlarm")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.charging", "Charging started", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.charging", "Charging started", Kind::Toggle(true))
                     .detail("Battery level when plugged in")
                     .larks("statusBar.dynamicBarEventCharging")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.bluetooth", "Bluetooth", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.bluetooth", "Bluetooth", Kind::Toggle(true))
                     .detail("Device connection status")
                     .larks("statusBar.dynamicBarEventBluetooth")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.hotspot", "Hotspot", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.hotspot", "Hotspot", Kind::Toggle(true))
                     .detail("Mobile hotspot active indicator")
                     .larks("statusBar.dynamicBarEventHotspot")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.ringer", "Ringer mode", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.ringer", "Ringer mode", Kind::Toggle(true))
                     .detail("Silent, vibrate, and ring mode changes")
                     .larks("statusBar.dynamicBarEventRinger")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.vpn", "VPN", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.vpn", "VPN", Kind::Toggle(true))
                     .detail("Active VPN connection indicator")
                     .larks("statusBar.dynamicBarEventVpn")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.clipboard", "Clipboard", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.clipboard", "Clipboard", Kind::Toggle(true))
                     .detail("Copied text and image preview")
                     .larks("statusBar.dynamicBarEventClipboard")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.torch", "Flashlight", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.torch", "Flashlight", Kind::Toggle(true))
                     .detail("Flashlight toggle and brightness")
                     .larks("statusBar.dynamicBarEventTorch")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.promoted", "Ongoing activities", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.promoted", "Ongoing activities", Kind::Toggle(true))
                     .detail("Navigation, deliveries, and other live activities")
                     .larks("statusBar.dynamicBarEventPromoted")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.sports", "Sports", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.sports", "Sports", Kind::Toggle(true))
                     .detail("Live scores and game updates")
                     .larks("statusBar.dynamicBarEventSports")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.appswitch", "Recent app switch", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.appswitch", "Recent app switch", Kind::Toggle(true))
                     .detail("Show chip when switching between recent apps")
                     .larks("statusBar.dynamicBarEventAppswitch")
-                    .only("dynamicbar.on", &[1]),
-                item("dynamicbar.event.biometric", "Biometric unlock", Kind::Toggle(true))
+                    .only("statusbar.dynamicbar.on", &[1]),
+                item("statusbar.dynamicbar.event.biometric", "Biometric unlock", Kind::Toggle(true))
                     .detail("Show chip on fingerprint or face unlock")
                     .larks("statusBar.dynamicBarEventBiometric")
-                    .only("dynamicbar.on", &[1]),
+                    .only("statusbar.dynamicbar.on", &[1]),
                     ],
                 ),
                 section(
                     "About Dynamic Bar",
-                    &[item("dynamicbar.about", "Dynamic Bar", Kind::Info(""))
+                    &[item("statusbar.dynamicbar.about", "Dynamic Bar", Kind::Info(""))
                         .detail("Dynamic Bar transforms your status bar into an interactive hub. Chips appear and animate based on system events, giving you at-a-glance info without interrupting your workflow.\n\nEach event type has its own accent color and expanded card with quick actions.")],
                 ),
             ]),
@@ -2512,19 +2518,19 @@ static SUB_PAGES: &[(&str, Page)] = &[
                 )
                 .from(Source::Range("quickSettings.columnsLandscape", 2.0, 6.0)),
                 item(
-                    "quicksettings.rows.portrait",
+                    "quicksettings.columns.rows.portrait",
                     "Rows (portrait)",
                     Kind::Slider(0.67),
                 )
                 .from(Source::Range("quickSettings.rowsPortrait", 2.0, 5.0)),
                 item(
-                    "quicksettings.rows.landscape",
+                    "quicksettings.columns.rows.landscape",
                     "Rows (landscape)",
                     Kind::Slider(0.5),
                 )
                 .from(Source::Range("quickSettings.rowsLandscape", 1.0, 3.0)),
                 item(
-                    "quicksettings.qqsrows.portrait",
+                    "quicksettings.columns.qqsrows.portrait",
                     "Quick QS rows (portrait)",
                     Kind::Slider(0.5),
                 )
@@ -2598,11 +2604,11 @@ static SUB_PAGES: &[(&str, Page)] = &[
             summary: "Visual charging effects on lock screen and AOD",
             content: Content::Settings(&[
                 lead(&[
-                    item("lockscreen.charging.on", "Charging animation", Kind::Toggle(false))
+                    item("lockscreen.charginganimation.on", "Charging animation", Kind::Toggle(false))
                         .detail("Show visual effects when charging on the lock screen or AOD")
                         .larks("lockScreen.chargingAnimation"),
                     item(
-                        "lockscreen.charging.style",
+                        "lockscreen.charginganimation.style",
                         "Effect type",
                         Kind::Choice(
                             &[
@@ -2622,49 +2628,49 @@ static SUB_PAGES: &[(&str, Page)] = &[
                         "lockScreen.chargingAnimationStyle",
                         &[0, 1, 2, 3, 4, 5, 6, 7],
                     ))
-                    .only("lockscreen.charging.on", &[1]),
-                    item("lockscreen.charging.ripple", "Ripple opacity", Kind::Slider(0.60))
+                    .only("lockscreen.charginganimation.on", &[1]),
+                    item("lockscreen.charginganimation.ripple", "Ripple opacity", Kind::Slider(0.60))
                         .detail("Adjust ripple wave visibility")
                         .from(Source::Range("lockScreen.chargingRippleOpacity", 0.0, 100.0))
-                        .only("lockscreen.charging.on", &[1]),
-                    item("lockscreen.charging.glow", "Glow intensity", Kind::Slider(0.80))
+                        .only("lockscreen.charginganimation.on", &[1]),
+                    item("lockscreen.charginganimation.glow", "Glow intensity", Kind::Slider(0.80))
                         .detail("Adjust glow and particle brightness")
                         .from(Source::Range("lockScreen.chargingGlowIntensity", 0.0, 100.0))
-                        .only("lockscreen.charging.on", &[1]),
-                    item("lockscreen.charging.waves", "Number of waves", Kind::Slider(0.40))
+                        .only("lockscreen.charginganimation.on", &[1]),
+                    item("lockscreen.charginganimation.waves", "Number of waves", Kind::Slider(0.40))
                         .detail("Set how many waves appear")
                         .from(Source::Range("lockScreen.chargingArcCount", 1.0, 6.0))
-                        .only("lockscreen.charging.on", &[1]),
+                        .only("lockscreen.charginganimation.on", &[1]),
                 ]),
                 section(
                     "Appearance",
                     &[item(
-                        "lockscreen.charging.color",
+                        "lockscreen.charginganimation.color",
                         "Color mode",
                         Kind::Choice(&["Default green", "Accent color", "Rainbow"], 0),
                     )
                     .from(Source::Numbers("lockScreen.chargingColorMode", &[0, 1, 2]))
-                    .only("lockscreen.charging.on", &[1])],
+                    .only("lockscreen.charginganimation.on", &[1])],
                 ),
                 section(
                     "Display options",
                     &[
                         item(
-                            "lockscreen.charging.lockscreen",
+                            "lockscreen.charginganimation.lockscreen",
                             "Show on lock screen",
                             Kind::Toggle(true),
                         )
                         .detail("Show animation when the lock screen is visible")
                         .larks("lockScreen.chargingShowOnLockscreen")
-                        .only("lockscreen.charging.on", &[1]),
+                        .only("lockscreen.charginganimation.on", &[1]),
                         item(
-                            "lockscreen.charging.aod",
+                            "lockscreen.charginganimation.aod",
                             "Show on always-on display",
                             Kind::Toggle(true),
                         )
                         .detail("Show animation in ambient display mode")
                         .larks("lockScreen.chargingShowOnAod")
-                        .only("lockscreen.charging.on", &[1]),
+                        .only("lockscreen.charginganimation.on", &[1]),
                     ],
                 ),
             ]),
@@ -2753,19 +2759,19 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
         "quicksettings.header.shadow" => Some((low, high, 1.0, "")),
         "lockscreen.mediaart.aoddim"
         | "lockscreen.mediaart.fade"
-        | "lockscreen.charging.ripple"
-        | "lockscreen.charging.glow"
+        | "lockscreen.charginganimation.ripple"
+        | "lockscreen.charginganimation.glow"
         | "lockscreen.edgelight.intensity" => Some((low, high, 1.0, "%")),
         "lockscreen.mediaart.blur"
-        | "lockscreen.charging.waves"
+        | "lockscreen.charginganimation.waves"
         | "lockscreen.edgelight.pulses" => Some((low, high, 1.0, "")),
         "lockscreen.edgelight.stroke" => Some((low, high, 2.0, "dp")),
         "lockscreen.edgelight.spread" => Some((low, high, 1.0, "dp")),
         "quicksettings.columns.portrait"
         | "quicksettings.columns.landscape"
-        | "quicksettings.rows.portrait"
-        | "quicksettings.rows.landscape"
-        | "quicksettings.qqsrows.portrait" => Some((low, high, 1.0, "")),
+        | "quicksettings.columns.rows.portrait"
+        | "quicksettings.columns.rows.landscape"
+        | "quicksettings.columns.qqsrows.portrait" => Some((low, high, 1.0, "")),
         _ => None,
     }
 }
@@ -2889,15 +2895,15 @@ mod tests {
     fn keys_are_unique_and_start_with_their_page() {
         set_monitor(true);
         let mut keys = std::collections::HashSet::new();
+        let mut strays = Vec::new();
         for (page, _, item) in items() {
             assert!(keys.insert(item.key), "{} twice", item.key);
             let rest = item.key.strip_prefix(page.id);
-            assert!(
-                rest.is_some_and(|rest| rest.starts_with('.')),
-                "{}",
-                item.key
-            );
+            if !rest.is_some_and(|rest| rest.starts_with('.')) {
+                strays.push((page.id, item.key));
+            }
         }
+        assert!(strays.is_empty(), "{strays:#?}");
     }
 
     #[test]

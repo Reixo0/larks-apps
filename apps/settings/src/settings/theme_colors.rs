@@ -10,6 +10,7 @@ use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::parts::ROW_PAD;
 use super::{Layer, Settings};
 use crate::catalog::{Item, Kind, Source};
 use crate::larks;
@@ -430,7 +431,7 @@ impl Settings {
             .gap(dp(14.))
             .child(
                 div()
-                    .text_size(dp(13.5))
+                    .text_size(dp(14.))
                     .text_color(solid(self.look.palette.secondary))
                     .child(say(caption)),
             );
@@ -605,7 +606,7 @@ impl Settings {
         let dark_row = self
             .row("colors.dark", None, "Dark theme", None, (true, true))
             .child(self.toggle(dark_mode));
-        parts.push(island(&self.look).child(self.live(dark_row, live, cx, move |this, _, cx| {
+        parts.push(self.cards().child(self.live(dark_row, live, cx, move |this, _, cx| {
             let next = if dark_mode { "preferLight" } else { "preferDark" };
             this.change(
                 "Dark theme",
@@ -622,7 +623,9 @@ impl Settings {
         // Custom seed color (opens EvolutionX ColorPickerDialog)
         let custom_row = self.color_row(
             &CUSTOM_SEED_ITEM,
-            div().id("colors.custom_seed").px(dp(16.)).py(dp(12.)),
+            self.card(div().id("colors.custom_seed"), (true, false))
+                .px(dp(ROW_PAD))
+                .py(dp(12.)),
             live,
             cx,
         );
@@ -668,18 +671,14 @@ impl Settings {
                 pill
             }
         });
-        let style_block = div()
-            .px(dp(16.))
+        let style_block = self
+            .card(div().id("colors.style.row"), (false, false))
+            .px(dp(ROW_PAD))
             .py(dp(12.))
             .flex()
             .flex_col()
             .gap(dp(10.))
-            .child(
-                div()
-                    .text_size(dp(15.))
-                    .text_color(solid(self.look.palette.foreground))
-                    .child(say("Theme style")),
-            )
+            .child(div().child(say("Theme style")))
             .child(div().flex().flex_wrap().gap(dp(8.)).children(style_pills));
 
         // Color fidelity switch
@@ -744,30 +743,21 @@ impl Settings {
                 pill
             }
         });
-        let contrast_block = div()
-            .px(dp(16.))
+        let contrast_block = self
+            .card(div().id("colors.contrast.row"), (false, true))
+            .px(dp(ROW_PAD))
             .py(dp(12.))
             .flex()
             .flex_col()
             .gap(dp(10.))
-            .child(
-                div()
-                    .text_size(dp(15.))
-                    .text_color(solid(self.look.palette.foreground))
-                    .child(say("Contrast level")),
-            )
+            .child(div().child(say("Contrast level")))
             .child(div().flex().gap(dp(6.)).children(contrast_pills));
 
         parts.push(
-            island(&self.look)
-                .flex()
-                .flex_col()
+            self.cards()
                 .child(custom_row)
-                .child(self.separator())
                 .child(style_block)
-                .child(self.separator())
                 .child(fidelity_row)
-                .child(self.separator())
                 .child(contrast_block),
         );
 

@@ -252,6 +252,15 @@ impl Link {
         Ok(())
     }
 
+    /// Brings the open window of `app` forward. A new window comes forward
+    /// by itself; one that was left does not. larksd takes this only from
+    /// the app in front, which is this one while its button is tapped.
+    pub async fn bring_forward(&self, app: &str) -> Result<(), Refusal> {
+        self.call("window.activate", Some(json!({"app_id": app})))
+            .await
+            .map(drop)
+    }
+
     /// Larks's version: the release installed, or the build's identity.
     pub async fn version(&self) -> Result<String, Refusal> {
         let version = self.call("larks.version", None).await?;
