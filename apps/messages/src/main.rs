@@ -70,7 +70,10 @@ fn main() {
                         app_id: Some(app::NAME.into()),
                         ..Default::default()
                     },
-                    |window, cx| cx.new(|cx| Messages::new(peer, window, cx)),
+                    |window, cx| {
+                        window.draw_behind_navigation_bar();
+                        cx.new(|cx| Messages::new(peer, window, cx))
+                    },
                 );
             // GPUI opens windows asynchronously.
             cx.spawn(async move |cx| {

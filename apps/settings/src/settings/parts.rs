@@ -36,7 +36,7 @@ pub(super) const LINE: f32 = 1.27;
 /// Between two cards of a run, in dp, and the radius of the corners that
 /// face each other there (settingslib_expressive_space_extrasmall1,
 /// settingslib_expressive_radius_extrasmall2).
-const CARD_GAP: f32 = 2.0;
+pub(super) const CARD_GAP: f32 = 2.0;
 pub(super) const CARD_CORNER: f32 = 4.0;
 
 /// The colours of a page's circle, Android's homepage_*_bg and _fg: the

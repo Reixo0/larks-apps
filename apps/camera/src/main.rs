@@ -50,7 +50,10 @@ fn main() {
                         app_id: Some(APP_ID.into()),
                         ..Default::default()
                     },
-                    |window, cx| cx.new(|cx| Camera::new(commands, events, library, loaded, window, cx)),
+                    |window, cx| {
+                        window.draw_behind_navigation_bar();
+                        cx.new(|cx| Camera::new(commands, events, library, loaded, window, cx))
+                    },
                 );
             // GPUI opens windows asynchronously.
             cx.spawn(async move |cx| {

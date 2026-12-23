@@ -19,7 +19,9 @@ mod highlight;
 mod history;
 mod home;
 mod hotspot;
+mod dragging;
 mod languages;
+mod launcher;
 mod lights;
 mod monitor;
 mod networks;
@@ -742,6 +744,10 @@ pub struct Settings {
     installed: Installed,
     wallpapers: Wallpapers,
     theme_colors: theme_colors::ThemeColors,
+    /// Home as the shell draws it for the pages that show it.
+    home_pictures: launcher::HomePictures,
+    /// A row being put elsewhere in its list.
+    dragging: Option<dragging::Drag>,
     style: style::Style,
     bluetooth: Bluetooth,
     hotspot: hotspot::State,
@@ -980,6 +986,8 @@ impl Settings {
                 ..Wallpapers::default()
             },
             theme_colors: theme_colors::ThemeColors::read(),
+            home_pictures: Default::default(),
+            dragging: None,
             style: style::Style::default(),
             _display: cx.spawn(async move |this, cx| Self::follow_display(this, cx).await),
             reading_panel: None,
@@ -1108,6 +1116,7 @@ impl Settings {
             let taken = this.update(cx, |view, cx| {
                 view.larks.document = document;
                 view.larks.read = true;
+                view.follow_home(cx);
                 cx.notify();
             });
             if taken.is_err() {
@@ -1226,6 +1235,7 @@ impl Settings {
         self.follow_volumes(cx);
         self.follow_gaming(cx);
         self.follow_clock(cx);
+        self.follow_home(cx);
         self.follow_traffic(cx);
         self.follow_android(cx);
         if self.screen.is_page("storage") {
@@ -1638,7 +1648,7 @@ impl Settings {
                         let said = larks_look::words::fill("Visible as '{name}' to other devices", &[("name", &name)]);
                         parts.push(self.footer(said));
                     }
-                    self.formed(page.id, parts, layer, cx)
+                    self.formed(page.id, parts, width, layer, cx)
                 }
                 Content::Wifi => self.wifi_page(layer, cx),
                 Content::Mobile => self.mobile_page(layer, cx),

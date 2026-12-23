@@ -10,6 +10,7 @@ use std::rc::Rc;
 use gpui::{AppContext, Context, Focusable, SharedString, Window};
 use serde_json::{Value, json};
 
+use super::launcher::HomeShot;
 use super::{Dialog, Screen, Settings};
 use crate::catalog::{self, Item, Kind, LOCK_DELAYS, Source};
 use crate::larks::{self, Refusal};
@@ -142,7 +143,9 @@ impl Settings {
             self.picked(other)
         };
         let met = picked.is_some_and(|picked| options.contains(&picked));
-        depends(self.row_standing(other), toggle && options == [1], met)
+        // Lawnchair folds the background's rows away with it.
+        let faint = toggle && options == [1] && key != "dock.plate";
+        depends(self.row_standing(other), faint, met)
     }
 
     /// Whether a row is on its page, faint or not.
@@ -322,6 +325,7 @@ impl Settings {
             if self.picked(item) != Some(option) {
                 self.grid.push((item.key, option));
             }
+            self.ask_home(HomeShot::Grid, cx);
             return cx.notify();
         }
         let Source::Numbers(path, numbers) = item.source else {

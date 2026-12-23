@@ -198,6 +198,7 @@ pub enum Icon {
     LinkOff,
     Wand,
     TextSize,
+    Widgets,
 }
 
 const ALL: &[Icon] = & [
@@ -387,6 +388,7 @@ const ALL: &[Icon] = & [
     Icon::LinkOff,
     Icon::Wand,
     Icon::TextSize,
+    Icon::Widgets,
 ];
 
 impl Icon {
@@ -578,6 +580,7 @@ impl Icon {
             Icon::LinkOff => "link-off",
             Icon::Wand => "wand",
             Icon::TextSize => "text-size",
+            Icon::Widgets => "widgets",
         }
     }
 
@@ -698,6 +701,7 @@ impl Icon {
             Icon::LinkOff => include_str!("../icons/link-off.svg"),
             Icon::Wand => include_str!("../icons/wand.svg"),
             Icon::TextSize => include_str!("../icons/text-size.svg"),
+            Icon::Widgets => include_str!("../icons/widgets.svg"),
             _ => return None,
         })
     }

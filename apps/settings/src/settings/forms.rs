@@ -37,6 +37,7 @@ impl Settings {
         &self,
         id: &str,
         mut parts: Vec<Div>,
+        width: f32,
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
@@ -71,7 +72,21 @@ impl Settings {
                 );
             }
             "navigation" => parts.insert(0, self.navigation_drawing()),
-            "homescreen.grid" => parts.push(self.apply_button(layer, cx)),
+            "homescreen.grid" => {
+                parts.insert(0, self.grid_preview(width));
+                parts.push(self.apply_button(layer, cx));
+            }
+            "homescreen.popup" => parts = self.menu_form(layer, cx),
+            "dock" => {
+                if let Some(preview) = self.dock_preview(width) {
+                    parts.splice(1..1, [self.chip_row("Preview"), preview]);
+                }
+            }
+            "glance" => {
+                if let Some(preview) = self.glance_preview() {
+                    parts.splice(1..1, [self.chip_row("Preview"), preview]);
+                }
+            }
             "notifications.lockscreen" => {
                 parts.insert(1, self.lockscreen_form());
             }

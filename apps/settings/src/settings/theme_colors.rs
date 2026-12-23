@@ -14,6 +14,7 @@ use larks_look_gpui::{Icon, dp, say, solid};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::launcher::HomeShot;
 use super::style::Tab;
 use super::{GUTTER, INSET, Layer, Look, Settings, bar};
 use crate::larks;
@@ -49,9 +50,6 @@ const PREVIEW_HEIGHT: f32 = 502.5;
 const PREVIEW_CORNER: f32 = 8.0;
 const SHEET_HEIGHT: f32 = 186.0;
 const TABS_HEIGHT: f32 = 63.6;
-/// How long the page waits for home's picture, asking again meanwhile.
-const PICTURE_WAIT: Duration = Duration::from_millis(100);
-const PICTURE_TRIES: usize = 20;
 /// How long an applied look stays while the shell works out its palette.
 const APPLYING: Duration = Duration::from_secs(3);
 
@@ -105,8 +103,6 @@ pub(super) struct ThemeColors {
     applied: Option<(u32, Instant)>,
     wall: Option<(PathBuf, (u32, u32))>,
     placement: Placement,
-    /// Home as the shell last drew it, with its size.
-    home: Option<(PathBuf, (u32, u32))>,
 }
 
 impl ThemeColors {
@@ -209,11 +205,6 @@ fn disc(colors: [u32; 3]) -> gpui::Canvas<()> {
     )
 }
 
-fn picture_folder() -> Option<PathBuf> {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map(|runtime| PathBuf::from(runtime).join("larks/home-picture"))
-}
-
 impl Settings {
     /// Fills the page as it opens: what the shell offers, nothing chosen.
     pub(super) fn read_theme_colors(&mut self, cx: &mut Context<Self>) {
@@ -238,6 +229,12 @@ impl Settings {
 
     /// Reads the home screen's wallpaper and asks the shell for the rest.
     pub(super) fn read_home_preview(&mut self, cx: &mut Context<Self>) {
+        self.read_home_wallpaper(cx);
+        self.ask_home(HomeShot::Whole, cx);
+    }
+
+    /// The home screen's wallpaper, for the previews.
+    pub(super) fn read_home_wallpaper(&mut self, cx: &mut Context<Self>) {
         self.theme_colors.placement = wallpaper::placement(&Target::Home);
         cx.spawn(async move |this, cx| {
             let wall = cx
@@ -255,46 +252,6 @@ impl Settings {
                 view.theme_colors.wall = wall;
                 cx.notify();
             });
-        })
-        .detach();
-        self.ask_home_picture(cx);
-    }
-
-    /// Asks the shell to draw home, and takes the picture once it is there.
-    /// Each has a name of its own: GPUI keeps pictures by their path.
-    fn ask_home_picture(&self, cx: &mut Context<Self>) {
-        let Some(folder) = picture_folder() else {
-            return;
-        };
-        cx.spawn(async move |this, cx| {
-            let drawn = folder.join("home.png");
-            let _ = std::fs::remove_file(&drawn);
-            if std::fs::write(folder.join("request"), b"1").is_err() {
-                return;
-            }
-            for _ in 0..PICTURE_TRIES {
-                cx.background_executor().timer(PICTURE_WAIT).await;
-                if !drawn.exists() {
-                    continue;
-                }
-                for old in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-                    if old.file_name().to_string_lossy().starts_with("shown-") {
-                        let _ = std::fs::remove_file(old.path());
-                    }
-                }
-                let stamp = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |since| since.as_millis());
-                let shown = folder.join(format!("shown-{stamp}.png"));
-                let size = image::image_dimensions(&drawn);
-                if let (Ok(size), Ok(())) = (size, std::fs::rename(&drawn, &shown)) {
-                    let _ = this.update(cx, |view, cx| {
-                        view.theme_colors.home = Some((shown, size));
-                        cx.notify();
-                    });
-                }
-                return;
-            }
         })
         .detach();
     }
@@ -427,10 +384,8 @@ impl Settings {
         let tall = room.clamp(0.0, f32::from(dp(PREVIEW_HEIGHT)));
         // The window is a little shorter than the screen home fills.
         let shape = self
-            .theme_colors
-            .home
-            .as_ref()
-            .map_or(width / height, |(_, (w, h))| *w as f32 / *h as f32);
+            .home_shape()
+            .unwrap_or(width / height);
         let picture = self.home_preview((tall * shape, tall));
         let below = div()
             .flex()
@@ -460,15 +415,32 @@ impl Settings {
 
     /// The shape of the screen home was drawn for, wide by high.
     pub(super) fn home_shape(&self) -> Option<f32> {
-        let (_, (w, h)) = self.theme_colors.home.as_ref()?;
-        Some(*w as f32 / *h as f32)
+        let &(_, (w, h)) = self.home_pictures.shown(HomeShot::Whole)?;
+        Some(w as f32 / h as f32)
+    }
+
+    /// The home screen's wallpaper on a screen of `size`, `down` its card.
+    pub(super) fn home_wallpaper(&self, size: (f32, f32), down: f32) -> Option<AnyElement> {
+        let state = &self.theme_colors;
+        let (file, picture) = state.wall.as_ref()?;
+        let [left, top, w, h] = state.placement.frame(size, *picture);
+        Some(
+            img(file.clone())
+                .absolute()
+                .left(px(left))
+                .top(px(top + down))
+                .w(px(w))
+                .h(px(h))
+                .object_fit(ObjectFit::Fill)
+                .into_any_element(),
+        )
     }
 
     /// Home without its wallpaper, over whatever is under it.
     pub(super) fn home_layer(&self) -> Option<AnyElement> {
-        let (file, _) = self.theme_colors.home.as_ref()?;
+        let (picture, _) = self.home_pictures.shown(HomeShot::Whole)?;
         Some(
-            img(file.clone())
+            img(picture.clone())
                 .absolute()
                 .top_0()
                 .left_0()
@@ -480,18 +452,7 @@ impl Settings {
 
     /// Home over its wallpaper, `width` by `height`.
     pub(super) fn home_preview(&self, (width, height): (f32, f32)) -> Div {
-        let state = &self.theme_colors;
-        let wall = state.wall.as_ref().map(|(file, size)| {
-            let [left, top, w, h] = state.placement.frame((width, height), *size);
-            img(file.clone())
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(w))
-                .h(px(h))
-                .object_fit(ObjectFit::Fill)
-                .into_any_element()
-        });
+        let wall = self.home_wallpaper((width, height), 0.0);
         let layers = wall.into_iter().chain(self.home_layer()).collect();
         self.screen_card((width, height), f32::from(dp(PREVIEW_CORNER)), layers)
     }

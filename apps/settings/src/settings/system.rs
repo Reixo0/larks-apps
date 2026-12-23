@@ -42,7 +42,9 @@ impl Settings {
     /// Reads the clock every second while Date and time or the time zones
     /// show: the rows say the time, and the network may change it.
     pub(super) fn follow_clock(&mut self, cx: &mut Context<Self>) {
-        if !self.screen.is_page("time") && self.screen != Screen::Zones {
+        if !["time", "glance"].iter().any(|page| self.screen.is_page(page))
+            && self.screen != Screen::Zones
+        {
             self.reading_clock = None;
             return;
         }

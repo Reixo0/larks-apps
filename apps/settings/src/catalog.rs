@@ -1276,11 +1276,29 @@ content: Content::Settings(&[lead(&[item("dock.show", "Show dock", Kind::Toggle(
 section("Style", &[item("dock.plate", "Show background", Kind::Toggle(false))
 .larks("home.layout.dockBackground")
 .only("dock.show", &[1]),
-item("dock.opacity", "Background opacity", Kind::Slider(1.0000))
+item("dock.color", "Background color", Kind::Choice(&["Default", "Accent", "Wallpaper", "Custom"], 0))
+.from(Source::Numbers("home.layout.dockColor", &[0, 1, 2, 3]))
+.only("dock.plate", &[1]),
+item("dock.color.custom", "Custom color", Kind::Color(0xff000000))
+.from(Source::Color("home.layout.dockColorCustom"))
+.only("dock.color", &[3]),
+item("dock.opacity", "Background opacity", Kind::Slider(0.5789))
 .from(Source::Range("home.layout.dockOpacity", 0.05, 1.0))
 .only("dock.plate", &[1]),
-item("dock.radius", "Background corners", Kind::Slider(0.0800))
+item("dock.radius", "Background corners", Kind::Slider(0.4000))
 .from(Source::Range("home.layout.dockRadius", 0.0, 100.0))
+.only("dock.plate", &[1]),
+item("dock.margin.left", "Left margin", Kind::Slider(0.2500))
+.from(Source::Range("home.layout.dockMarginLeft", 0.0, 100.0))
+.only("dock.plate", &[1]),
+item("dock.margin.right", "Right margin", Kind::Slider(0.2500))
+.from(Source::Range("home.layout.dockMarginRight", 0.0, 100.0))
+.only("dock.plate", &[1]),
+item("dock.margin.top", "Top margin", Kind::Slider(0.0000))
+.from(Source::Range("home.layout.dockMarginTop", 0.0, 100.0))
+.only("dock.plate", &[1]),
+item("dock.margin.bottom", "Bottom margin", Kind::Slider(1.0000))
+.from(Source::Range("home.layout.dockMarginBottom", 0.0, 100.0))
 .only("dock.plate", &[1])]),
 section("Search bar", &[soon("dock.search", "Search bar settings")]),
 section("Grid", &[item(
@@ -3459,23 +3477,37 @@ item(
 "Rows",
 Kind::Choice(&["3", "4", "5", "6", "7", "8", "9"], 3),
 )
-.from(Source::Numbers("home.rows", &[3, 4, 5, 6, 7, 8, 9]))])]),
+.from(Source::Numbers("home.rows", &[3, 4, 5, 6, 7, 8, 9])),
+item(
+"homescreen.grid.dock",
+"Dock icons",
+Kind::Segmented(&["3", "4", "5", "6", "7"], 2),
+)
+.from(Source::Numbers("home.dockIcons", &[3, 4, 5, 6, 7]))])]),
 },
 ),
 (
 "homescreen",
 Page {
 id: "homescreen.popup",
-title: "Edit pop-up menu items",
+title: "Pop-up menu",
 icon: Icon::Home,
 summary: "What the home options menu shows",
-content: Content::Settings(&[lead(&[item("homescreen.popup.optlock", "Lock row", Kind::Toggle(false))
-.detail("Adds a row that locks home; it does not lock it itself")
-.larks("home.optionLock"),
-item("homescreen.popup.optwallpapers", "Wallpapers row", Kind::Toggle(true))
+content: Content::Settings(&[section("Pop-up menu items", &[item("homescreen.popup.optwallpapers", "Wallpaper quick picker", Kind::Toggle(true))
 .larks("home.optionWallpapers"),
-item("homescreen.popup.optsystem", "System settings row", Kind::Toggle(false))
-.larks("home.optionSystemSettings")])]),
+item("homescreen.popup.optlock", "Lock home screen", Kind::Toggle(false))
+.larks("home.optionLock"),
+soon_switch("homescreen.popup.edit", "Edit home screen", false),
+item("homescreen.popup.style", "Wallpaper and style", Kind::Toggle(true))
+.larks("home.optionStyle"),
+item("homescreen.popup.widgets", "Widgets", Kind::Toggle(true))
+.larks("home.optionWidgets"),
+item("homescreen.popup.apps", "Apps list", Kind::Toggle(true))
+.larks("home.optionApps"),
+item("homescreen.popup.home", "Home settings", Kind::Toggle(true)).fixed(),
+item("homescreen.popup.optsystem", "System settings", Kind::Toggle(false))
+.larks("home.optionSystemSettings"),
+soon_switch("homescreen.popup.page", "Set as default page", false)])]),
 },
 ),
 (
@@ -3525,6 +3557,7 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
     match key {
         _ if key.starts_with("statusbar.pad") => Some((low, high, 1.0, "dp")),
         "dock.radius" => Some((low, high, 1.0, "dp")),
+        _ if key.starts_with("dock.margin") => Some((low, high, 5.0, "px")),
         _ if key.starts_with("sound.vibration.custom") => Some((low, high, 100.0, "ms")),
         "statusbar.traffic.threshold" => Some((low, high, 10.0, "KB/s")),
         "statusbar.traffic.interval" => Some((low, high, 1.0, "seconds")),
@@ -3610,6 +3643,7 @@ pub fn counts(item: &Item) -> Option<&'static [&'static str]> {
         "appdrawer.columns",
         "homescreen.grid.columns",
         "homescreen.grid.rows",
+        "homescreen.grid.dock",
     ]
     .contains(&item.key)
     .then_some(options)
@@ -3838,6 +3872,10 @@ mod tests {
         for (key, start) in [
             ("homescreen.iconsize", 1.0),
             ("dock.bottom", 1.0),
+            ("dock.opacity", 0.6),
+            ("dock.radius", 40.0),
+            ("dock.margin.left", 25.0),
+            ("dock.margin.bottom", 100.0),
             ("appdrawer.sides", 0.1),
             ("appdrawer.opacity", 0.5),
             ("folders.opacity", 1.0),

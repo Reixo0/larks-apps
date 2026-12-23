@@ -17,13 +17,10 @@ use std::rc::Rc;
 
 use larks_look::mobile::TOUCH;
 use larks_look_gpui::{Icon, color, control_fill, control_radius, dp, icon, island, say, solid};
-use gpui::{
-    Context, DispatchPhase, Div, FontWeight, HitboxBehavior, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Stateful, TouchDragEvent, TouchPhase,
-    Window, canvas, div, prelude::*, px,
-};
+use gpui::{Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 use serde_json::{Map, Value, json};
 
+use super::dragging::{DragList, Dragged};
 use super::parts::{Fill, ROW_GAP, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog;
@@ -47,14 +44,6 @@ pub(super) struct Languages {
     /// Edit is on: rows tick for removal and drag into another order.
     editing: bool,
     marked: Vec<String>,
-    dragging: Option<Drag>,
-}
-
-/// A row being dragged by its handle: where the finger started and is.
-struct Drag {
-    id: String,
-    from: f32,
-    to: f32,
 }
 
 /// A language Settings knows of, on the phone or offered.
@@ -83,7 +72,7 @@ impl Settings {
         if !self.screen.is_page("keyboard.languages") {
             self.languages.editing = false;
             self.languages.marked.clear();
-            self.languages.dragging = None;
+            self.drop_dragged();
         }
         if self.screen == Screen::AddKeyboard {
             if !self.arrival.back {
@@ -237,7 +226,7 @@ impl Settings {
         }
         self.languages.editing = false;
         self.languages.marked.clear();
-        self.languages.dragging = None;
+        self.drop_dragged();
         cx.notify();
         true
     }
@@ -301,7 +290,8 @@ impl Settings {
             rows.push((rows.len(), busy.clone(), true));
         }
         let count = on.len();
-        let target = self.drag_target(&on);
+        let step = f32::from(dp(EDIT_ROW)) + 1.;
+        let target = self.dragged(DragList::Languages, count, step);
         let mut parts = vec![self.first_title("Keyboard languages & layouts")];
         parts.push(
             self.rows_island(rows.into_iter(), |(ix, id, pending), ends| {
@@ -335,19 +325,8 @@ impl Settings {
                     });
                 }
                 let marked = self.languages.marked.contains(&id);
-                let shift = target.map_or(0., |(from, to, moved)| {
-                    let step = f32::from(dp(EDIT_ROW)) + 1.;
-                    if ix == from {
-                        moved
-                    } else if from < to && ix > from && ix <= to {
-                        -step
-                    } else if to < from && ix >= to && ix < from {
-                        step
-                    } else {
-                        0.
-                    }
-                });
-                let lifted = target.is_some_and(|(from, ..)| from == ix);
+                let shift = Dragged::shift(target, ix, step);
+                let lifted = target.is_some_and(|dragged| dragged.from == ix);
                 let radius = px(self.look.group_radius());
                 let row = div()
                     .id(SharedString::from(format!("language.edit.{id}")))
@@ -364,7 +343,13 @@ impl Settings {
                     .when(lifted, |row| row.bg(control_fill(&self.look)))
                     .child(self.check(marked))
                     .child(self.text_column(name, Some(layout.into())))
-                    .child(self.drag_handle(id.clone(), live && count > 1, cx));
+                    .child(self.drag_handle(
+                        DragList::Languages,
+                        (ix, count),
+                        step,
+                        live && count > 1,
+                        cx,
+                    ));
                 self.live(row, live, cx, move |this, _, cx| {
                     let marked = &mut this.languages.marked;
                     if let Some(at) = marked.iter().position(|known| *known == id) {
@@ -407,138 +392,14 @@ impl Settings {
         parts
     }
 
-    /// While a row is dragged: its place, the place it is over, and how far
-    /// it moved.
-    fn drag_target(&self, on: &[String]) -> Option<(usize, usize, f32)> {
-        let drag = self.languages.dragging.as_ref()?;
-        let from = on.iter().position(|id| *id == drag.id)?;
-        let moved = drag.to - drag.from;
-        let step = f32::from(dp(EDIT_ROW)) + 1.;
-        let to = (from as f32 + (moved / step).round()).clamp(0., (on.len() - 1) as f32) as usize;
-        Some((from, to, moved))
-    }
-
-    fn drag_to(&mut self, y: Pixels, done: bool, cx: &mut Context<Self>) {
-        let Some(drag) = self.languages.dragging.as_mut() else {
-            return;
-        };
-        drag.to = f32::from(y);
-        if done {
-            let (layout, mut on) = self.languages_on();
-            let target = self.drag_target(&on);
-            self.languages.dragging = None;
-            if let Some((from, to, _)) = target.filter(|(from, to, _)| from != to) {
-                let id = on.remove(from);
-                on.insert(to, id);
-                self.keep_languages(layout, on, cx);
-            }
+    /// Puts the language at `from` at `to`, as its row was dragged there.
+    pub(super) fn move_language(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let (layout, mut on) = self.languages_on();
+        if from < on.len() && to < on.len() {
+            let id = on.remove(from);
+            on.insert(to, id);
+            self.keep_languages(layout, on, cx);
         }
-        cx.notify();
-    }
-
-    /// The handle a row is dragged by: four lines. A touch on it claims the
-    /// drag, so the page does not scroll under the finger.
-    fn drag_handle(&self, id: String, live: bool, cx: &mut Context<Self>) -> Stateful<Div> {
-        let ink = solid(self.look.palette.secondary);
-        let lines = (0..4).fold(
-            div().w(dp(20.)).flex().flex_col().gap(dp(3.)),
-            |lines, _| lines.child(div().h(dp(2.)).w_full().rounded_full().bg(ink)),
-        );
-        let handle = div()
-            .id(SharedString::from(format!("language.drag.{id}")))
-            .relative()
-            .flex_none()
-            .size(dp(TOUCH))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(lines);
-        if !live {
-            return handle;
-        }
-        let view = cx.weak_entity();
-        handle.on_click(|_, _, cx| cx.stop_propagation()).child(
-            canvas(
-                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-                move |_, hitbox, window, _| {
-                    let start = {
-                        let id = id.clone();
-                        move |this: &mut Settings, y: Pixels| {
-                            this.languages.dragging = Some(Drag {
-                                id: id.clone(),
-                                from: f32::from(y),
-                                to: f32::from(y),
-                            });
-                        }
-                    };
-                    let dragging = |this: &Settings, id: &str| {
-                        this.languages
-                            .dragging
-                            .as_ref()
-                            .is_some_and(|drag| drag.id == id)
-                    };
-                    let (touch_view, touch_hitbox, touch_start, touch_id) =
-                        (view.clone(), hitbox.clone(), start.clone(), id.clone());
-                    window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
-                        if phase != DispatchPhase::Bubble {
-                            return;
-                        }
-                        let started = event.phase == TouchPhase::Started;
-                        if started && !touch_hitbox.is_hovered(window) {
-                            return;
-                        }
-                        let done = matches!(event.phase, TouchPhase::Ended | TouchPhase::Cancelled);
-                        let taken = touch_view.update(cx, |this, cx| {
-                            if started {
-                                touch_start(this, event.position.y);
-                            } else if !dragging(this, &touch_id) {
-                                return false;
-                            }
-                            this.drag_to(event.position.y, done, cx);
-                            true
-                        });
-                        if started && taken.unwrap_or(false) {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    });
-                    let down_view = view.clone();
-                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                        if phase.bubble()
-                            && event.button == MouseButton::Left
-                            && hitbox.is_hovered(window)
-                        {
-                            let _ = down_view.update(cx, |this, cx| {
-                                start(this, event.position.y);
-                                cx.notify();
-                            });
-                        }
-                    });
-                    let (move_view, move_id) = (view.clone(), id.clone());
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                        if phase.bubble() && event.pressed_button == Some(MouseButton::Left) {
-                            let _ = move_view.update(cx, |this, cx| {
-                                if dragging(this, &move_id) {
-                                    this.drag_to(event.position.y, false, cx);
-                                }
-                            });
-                        }
-                    });
-                    let (up_view, up_id) = (view.clone(), id.clone());
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                        if phase.bubble() && event.button == MouseButton::Left {
-                            let _ = up_view.update(cx, |this, cx| {
-                                if dragging(this, &up_id) {
-                                    this.drag_to(event.position.y, true, cx);
-                                }
-                            });
-                        }
-                    });
-                },
-            )
-            .absolute()
-            .inset_0(),
-        )
     }
 
     /// A small picture of a layout, as Gboard draws one over its name.

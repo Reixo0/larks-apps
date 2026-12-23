@@ -46,8 +46,8 @@ const TURN: u64 = 300;
 /// The part of a page a finger moves before it turns.
 const TURNS_AT: f32 = 0.2;
 /// How long to wait for the shell's picture, asking the folder meanwhile.
-const PICTURE_WAIT: Duration = Duration::from_millis(40);
-const PICTURE_TRIES: usize = 50;
+pub(super) const PICTURE_WAIT: Duration = Duration::from_millis(40);
+pub(super) const PICTURE_TRIES: usize = 50;
 /// The shell takes a new wallpaper up in this time.
 const WALLPAPER_SETTLES: Duration = Duration::from_millis(900);
 
@@ -125,13 +125,13 @@ fn folded(scrolled: f32, over: f32) -> f32 {
     (scrolled / over).clamp(0.0, 1.0)
 }
 
-fn folder() -> Option<PathBuf> {
+pub(super) fn folder() -> Option<PathBuf> {
     std::env::var_os("XDG_RUNTIME_DIR")
         .map(|runtime| PathBuf::from(runtime).join("larks/home-picture"))
 }
 
 /// The shell's PNG as GPUI draws it.
-fn decoded(file: &PathBuf) -> Option<Picture> {
+pub(super) fn decoded(file: &PathBuf) -> Option<Picture> {
     let mut picture = image::open(file).ok()?.into_rgba8();
     let size = picture.dimensions();
     for pixel in picture.chunks_exact_mut(4) {
@@ -327,16 +327,17 @@ impl Settings {
     }
 
     /// Pictures are cut square: a frame in the colour around them rounds
-    /// them.
+    /// them, just wide enough to reach their corners.
     fn rounding(corner: f32, around: gpui::Hsla) -> Div {
+        let wide = (corner * 0.45).ceil();
         div()
             .absolute()
-            .top(px(-corner))
-            .left(px(-corner))
-            .right(px(-corner))
-            .bottom(px(-corner))
-            .rounded(px(2.0 * corner))
-            .border(px(corner))
+            .top(px(-wide))
+            .left(px(-wide))
+            .right(px(-wide))
+            .bottom(px(-wide))
+            .rounded(px(corner + wide))
+            .border(px(wide))
             .border_color(around)
     }
 

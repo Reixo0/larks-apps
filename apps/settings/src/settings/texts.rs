@@ -209,6 +209,18 @@ pub fn java_date(pattern: &str, tm: &libc::tm) -> String {
     out
 }
 
+/// The date line of At a Glance, with the time or without.
+pub(super) fn glance_date(time: bool, twenty_four: bool) -> String {
+    java_date(
+        match (time, twenty_four) {
+            (true, true) => "d MMMM 'at' HH:mm",
+            (true, false) => "d MMMM 'at' h:mm a",
+            (false, _) => "EEE, d MMM",
+        },
+        &clock::now(),
+    )
+}
+
 fn strftime(format: &str, tm: &libc::tm) -> String {
     let mut buffer = [0u8; 64];
     let format = std::ffi::CString::new(format).unwrap_or_default();
