@@ -143,7 +143,7 @@ impl Settings {
                     return;
                 };
                 let top = f32::from(bounds.top() - scroll.bounds().top())
-                    - larks_look::mobile::content_top();
+                    - (bar(&self.screen).content - INSET);
                 (at, -top.clamp(0.0, f32::from(scroll.max_offset().y)), at)
             }
         };

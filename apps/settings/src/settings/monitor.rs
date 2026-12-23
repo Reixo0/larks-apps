@@ -106,19 +106,15 @@ impl Settings {
                 "monitor.scale",
                 Some(Icon::Computer),
                 "Scale",
-                Some("Larger text and windows on the monitor".into()),
+                Some(percent(monitor.scale).into()),
                 (true, monitor.rates.len() <= 1),
-            )
-            .child(self.value(percent(monitor.scale)))
-            .child(self.chevron());
+            );
         let mut screen =
             island(&self.look)
                 .child(self.live(scale, layer.live(), cx, |this, _, cx| this.choose_scale(cx)));
         if monitor.rates.len() > 1 {
             let rate = self
-                .row("monitor.rate", None, "Refresh rate", None, (false, true))
-                .child(self.value(hertz(monitor.rate)))
-                .child(self.chevron());
+                .row("monitor.rate", None, "Refresh rate", Some(hertz(monitor.rate).into()), (false, true));
             screen = screen.child(self.separator()).child(self.live(
                 rate,
                 layer.live(),
@@ -130,7 +126,7 @@ impl Settings {
         if larksdroid::installed() {
             parts.push(self.android_size_island(monitor, layer, cx));
         }
-        parts.extend(self.page(sections, layer, cx));
+        parts.extend(self.sections(sections, false, layer, cx));
         parts
     }
 

@@ -176,11 +176,9 @@ impl Settings {
                 "sim-slot",
                 Some(Icon::Sim),
                 "SIM used",
-                Some("For messages, calls and data".into()),
+                Some(slot_name(slot).into()),
                 (true, true),
-            )
-            .child(self.value(slot_name(slot)))
-            .child(self.chevron());
+            );
         parts.push(
             island(&self.look).child(self.live(row, live, cx, move |this, _, cx| {
                 this.show(
@@ -344,8 +342,7 @@ impl Settings {
     fn info_island(&self, rows: Vec<Info>) -> Div {
         self.rows_island(rows.into_iter(), |info, ends| match info {
             Info::Value(title, value) => self
-                .row(title, None, title, None, ends)
-                .child(self.value(value)),
+                .row(title, None, title, Some(value.into()), ends),
             Info::Detail(title, detail) => self.row(title, None, title, Some(detail.into()), ends),
         })
     }

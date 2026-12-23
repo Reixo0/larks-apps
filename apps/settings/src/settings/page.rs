@@ -6,19 +6,20 @@ use std::rc::Rc;
 
 use larks_look::mobile::TOUCH;
 use larks_look::nested_radius;
-use larks_look_gpui::{Icon, control_fill, control_radius, dp, icon, island, say, solid};
+use larks_look_gpui::{Icon, control_fill, control_radius, dp, icon, say, solid};
 use gpui::{
     Context, DispatchPhase, Div, FontWeight, HitboxBehavior, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Stateful, TouchDragEvent, TouchPhase,
     canvas, div, prelude::*, px, relative,
 };
 
-use super::parts::{ROW_GAP, ROW_PAD, TILE};
+use super::bound::Standing;
+use super::parts::{ROW_FOOT, ROW_GAP, ROW_HEIGHT, ROW_PAD, RUN_GAP};
 use super::{Layer, OnPick, Settings};
-use crate::catalog::{Item, Kind, Section, Source};
+use crate::catalog::{self, Item, Kind, Section, SliderLook, Source};
 
 /// A setting that cannot be changed is drawn at this opacity.
-pub(super) const FAINT: f32 = 0.5;
+pub(super) const FAINT: f32 = 0.42;
 
 /// What a slider does with each new level, and whether the finger has let
 /// go.
@@ -29,6 +30,10 @@ const GRIP: f32 = 4.0;
 const GRIP_HEIGHT: f32 = 44.0;
 const GRIP_GAP: f32 = 6.0;
 const TRACK: f32 = 16.0;
+/// The dots on the track, at its end or at each step.
+const DOT: f32 = 4.0;
+/// From a row's padding to the track, in dp.
+const TRACK_INSET: f32 = 14.0;
 
 impl Settings {
     /// The page's parts, top to bottom: each section's title, then its
@@ -39,65 +44,114 @@ impl Settings {
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
+        self.sections(sections, true, layer, cx)
+    }
+
+    /// The `sections` of a page, `leading` it or under parts of its own.
+    pub(super) fn sections(
+        &self,
+        sections: &'static [Section],
+        leading: bool,
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
         let mut parts = Vec::new();
         for section in sections {
             // Every row waits for another's option: no title over nothing.
-            if section.pending.is_none() && !section.items.iter().any(|item| self.applies(item)) {
+            if section.pending.is_none() && !section.items.iter().any(|item| self.shows(item)) {
                 continue;
             }
-            if let Some(title) = section.title {
-                parts.push(self.chip_row(title));
+            let run = self.section(section, layer, cx);
+            match section.title {
+                Some(title) => {
+                    let first = leading && parts.is_empty();
+                    parts.push(if first { self.first_title(title) } else { self.chip_row(title) });
+                    parts.push(run);
+                }
+                // The page's own gap makes up the rest.
+                None if !parts.is_empty() => {
+                    parts.push(div().pt(dp(RUN_GAP) - px(larks_look::INSET)).child(run));
+                }
+                None => parts.push(run),
             }
-            parts.push(self.section(section, layer, cx));
         }
         parts
     }
 
     fn section(&self, section: &'static Section, layer: Layer, cx: &mut Context<Self>) -> Div {
         if let Some(said) = section.pending {
-            return island(&self.look).child(
-                self.frame(
-                    section.items.first().map_or("pending", |item| item.key),
-                    (true, true),
-                )
-                .flex()
-                .items_center()
-                .gap(dp(ROW_GAP))
-                .child(self.tile(Icon::Info, TILE))
-                .child(
+            let key = section.items.first().map_or("pending", |item| item.key);
+            return self.cards().child(
+                self.frame(key, (true, true)).child(
                     div()
-                        .text_color(solid(self.look.palette.secondary))
-                        .child(said),
+                        .flex()
+                        .items_center()
+                        .gap(dp(ROW_GAP))
+                        .child(self.plain_icon(Icon::Info))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_color(solid(self.look.palette.secondary))
+                                .child(say(said)),
+                        ),
                 ),
             );
         }
-        let items: Vec<&'static Item> = section
+        let mut items: Vec<&'static Item> = section
             .items
             .iter()
-            .filter(|item| self.applies(item))
+            .filter(|item| self.shows(item))
             .collect();
+        let main = catalog::main_switch(section).filter(|_| !items.is_empty());
+        if main.is_some() {
+            items.remove(0);
+        }
         let count = items.len();
-        self.cards()
-            .relative()
-            .children(
-                items.into_iter().enumerate().map(|(ix, item)| {
-                    self.setting(item, ix == 0, ix + 1 == count, layer, cx)
-                }),
-            )
-            .children(
-                layer
-                    .live()
-                    .then(|| self.highlight_fill(section))
-                    .flatten(),
-            )
+        let cards = self.cards().children(
+            items
+                .into_iter()
+                .enumerate()
+                .map(|(ix, item)| self.setting(item, ix == 0, ix + 1 == count, layer, cx)),
+        );
+        let run = match main {
+            Some(item) => {
+                let live = layer.live() && item.source.changes();
+                // EvolutionX says what its pages do on the pill, Android over it.
+                let on_pill = !item.key.ends_with(".use");
+                let said = item.detail.map(SharedString::from);
+                let (said, intro) = if on_pill { (said, None) } else { (None, said) };
+                let switch = self.main_switch(item.key, item.title, said, self.on(item));
+                let switch = self.live(switch, live, cx, move |this, _, cx| this.flip(item, cx));
+                div()
+                    .children(intro.map(|said| self.intro(said)))
+                    .child(switch)
+                    .when(count > 0, |run| run.child(cards.pt(dp(RUN_GAP))))
+            }
+            None => cards,
+        };
+        run.relative().children(
+            layer
+                .live()
+                .then(|| self.highlight_fill(section))
+                .flatten(),
+        )
     }
 
     /// A setting row's card.
     fn frame(&self, key: &'static str, ends: (bool, bool)) -> Stateful<Div> {
-        self.card(div().id(key).px(dp(ROW_PAD)).py(dp(12.)), ends)
+        let row = div()
+            .id(key)
+            .flex()
+            .flex_col()
+            .justify_center()
+            .min_h(dp(ROW_HEIGHT))
+            .px(dp(ROW_PAD))
+            .py(dp(ROW_FOOT));
+        self.card(row, ends)
     }
 
-    /// A setting row's line: its icon tile, title and detail.
+    /// A setting row's line: its icon, title and detail.
     pub(super) fn line(
         &self,
         glyph: Option<Icon>,
@@ -108,7 +162,7 @@ impl Settings {
             .flex()
             .items_center()
             .gap(dp(ROW_GAP))
-            .children(glyph.map(|glyph| self.tile(glyph, TILE)))
+            .children(glyph.map(|glyph| self.plain_icon(glyph)))
             .child(self.text_column(title, detail))
     }
 
@@ -155,8 +209,8 @@ impl Settings {
         )
     }
 
-    /// A row with a slider from 0 to 1 under its title, `shown` beside the
-    /// title saying what the level means.
+    /// A row with a slider from 0 to 1 under its title, `shown` saying what
+    /// the level means, where the row's page has it on Android.
     #[expect(clippy::too_many_arguments)]
     pub(super) fn slider_row(
         &self,
@@ -171,19 +225,92 @@ impl Settings {
         cx: &mut Context<Self>,
         slide: OnSlide,
     ) -> Stateful<Div> {
-        self.frame(key, ends)
+        let look = catalog::slider_look(key);
+        let live = live && self.dialog.is_none();
+        let row = self.frame(key, ends).gap(dp(4.));
+        let track = self.slider(key, look, level, live, cx, slide.clone());
+        match look {
+            SliderLook::Plain => row
+                .child(self.line(glyph, title.into(), detail))
+                .child(div().px(dp(TRACK_INSET)).child(track)),
+            SliderLook::Side => row
+                .child(self.line(glyph, title.into(), detail).child(self.value(shown)))
+                .child(div().px(dp(TRACK_INSET)).child(track)),
+            SliderLook::Volume => row.child(self.line(None, title.into(), detail)).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(dp(TRACK_INSET))
+                    .pl(dp(TRACK_INSET))
+                    .pr(dp(12.))
+                    .child(track.flex_1().min_w_0())
+                    .children(glyph.map(|glyph| {
+                        icon(glyph, dp(24.), solid(self.look.palette.secondary))
+                    })),
+            ),
+            SliderLook::Steps => {
+                let step = catalog::level_step(key);
+                let start = catalog::start_level(key).unwrap_or(level);
+                let to = |next: f32| next.clamp(0.0, 1.0);
+                let (less, more) = (to(level - step), to(level + step));
+                let changed = (start - level).abs() > step / 2.0;
+                let line = self.line(glyph, title.into(), detail.or(Some(shown.clone())));
+                row.child(line)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(dp(TRACK_INSET))
+                            .child(self.nudge(key, Icon::Remove, live, less, cx, slide.clone()))
+                            .child(track.flex_1().min_w_0())
+                            .child(self.nudge(key, Icon::Add, live, more, cx, slide.clone())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .child(
+                                self.nudge(key, Icon::Reset, live && changed, start, cx, slide)
+                                    .when(!changed, |reset| reset.opacity(FAINT)),
+                            ),
+                    )
+            }
+        }
+    }
+
+    /// A small button by a slider, which moves it to `level`: a step less or
+    /// more on a grey circle, or back to where it starts.
+    fn nudge(
+        &self,
+        key: &'static str,
+        glyph: Icon,
+        live: bool,
+        level: f32,
+        cx: &mut Context<Self>,
+        slide: OnSlide,
+    ) -> Stateful<Div> {
+        let ink = solid(self.look.palette.foreground);
+        let reset = glyph == Icon::Reset;
+        let face = div()
+            .size(dp(20.))
             .flex()
-            .flex_col()
-            .gap(dp(4.))
-            .child(
-                self.line(glyph, title.into(), detail).child(
-                    div()
-                        .flex_none()
-                        .text_color(solid(self.look.palette.secondary))
-                        .child(say(shown)),
-                ),
-            )
-            .child(self.slider(key, level, live && self.dialog.is_none(), cx, slide))
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .when(!reset, |face| face.bg(control_fill(&self.look)))
+            .child(icon(glyph, dp(if reset { 18. } else { 16. }), ink));
+        // The touch reaches past the circle.
+        let button = div()
+            .id((key, glyph as usize + 8))
+            .flex_none()
+            .w(dp(28.))
+            .h(dp(if reset { 28. } else { TOUCH }))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .child(face);
+        self.live(button, live, cx, move |this, _, cx| slide(this, level, true, cx))
     }
 
     /// A row with a few short options side by side under its title. `pick`
@@ -228,7 +355,7 @@ impl Settings {
             .child(self.segmented(options, picked, disabled_mask, live, cx, pick))
     }
 
-    /// One setting's row.
+    /// One setting's row, faint while it cannot be changed.
     pub(super) fn setting(
         &self,
         item: &'static Item,
@@ -237,16 +364,29 @@ impl Settings {
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let changes = match item.source {
-            Source::Volume(role) => self.role_live(role),
-            source => source.changes(),
-        };
-        let live = layer.live() && changes;
-        let palette = &self.look.palette;
+        let changes = self.row_standing(item) == Standing::Shown
+            && match item.source {
+                Source::Volume(role) => self.role_live(role),
+                source => source.changes(),
+            };
+        let row = self.setting_row(item, (first, last), layer.live() && changes, cx);
+        if changes {
+            row
+        } else {
+            self.faint((item.key, 0usize), row, (first, last))
+        }
+    }
+
+    fn setting_row(
+        &self,
+        item: &'static Item,
+        (first, last): (bool, bool),
+        live: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let detail = self.detail(item);
         let row = self
-            .frame(item.key, (first, last))
-            .when(!changes, |row| row.opacity(FAINT));
+            .frame(item.key, (first, last));
         let line =
             |title: SharedString, detail: Option<SharedString>| self.line(item.icon, title, detail);
         match item.kind {
@@ -266,48 +406,37 @@ impl Settings {
                     (first, last),
                     cx,
                     Rc::new(move |this, level, done, cx| this.slide(item, level, done, cx)),
-                )
-                .when(!changes, |row| row.opacity(FAINT)),
-            Kind::Segmented(options, _) => self
-                .options_row(
-                    item.key,
-                    item.title,
-                    detail,
-                    options,
-                    self.picked(item).unwrap_or(options.len()),
-                    live,
-                    (first, last),
-                    cx,
-                    Rc::new(move |this, option, window, cx| {
-                        this.pick_option(item, option, window, cx)
-                    }),
-                )
-                .when(!changes, |row| row.opacity(FAINT)),
-            Kind::Choice(..) | Kind::Opens => {
+                ),
+            // As Android's ListPreference: the option under the title, and
+            // all of them in a dialog.
+            Kind::Segmented(..) | Kind::Choice(..) => {
+                let row = row.child(line(item.title.into(), Some(self.shown(item))));
+                self.live(row, live, cx, move |this, _, cx| this.choose(item, cx))
+            }
+            Kind::Opens => {
                 let shown = Some(self.shown(item)).filter(|shown| !shown.is_empty());
-                let row = row.child(line(item.title.into(), shown).child(icon(
-                    Icon::Chevron,
-                    dp(20.),
-                    solid(palette.secondary),
-                )));
-                self.live(row, live, cx, move |this, window, cx| {
-                    if matches!(item.kind, Kind::Opens) {
-                        this.act(item, window, cx)
-                    } else {
-                        this.choose(item, cx)
-                    }
+                let one_line = shown.is_none();
+                let text = line(item.title.into(), shown);
+                if let Some(main) = catalog::linked_switch(item) {
+                    return self
+                        .switch_link(
+                            item.key,
+                            text,
+                            one_line,
+                            self.on(main),
+                            (first, last),
+                            live,
+                            cx,
+                            move |this, window, cx| this.act(item, window, cx),
+                            move |this, _, cx| this.flip(main, cx),
+                        );
+                }
+                self.live(row.child(text), live, cx, move |this, window, cx| {
+                    this.act(item, window, cx)
                 })
             }
             Kind::Color(_) => self.color_row(item, row, live, cx),
-            Kind::Info(value) => row.child(
-                line(item.title.into(), detail).child(
-                    div()
-                        .flex_none()
-                        .max_w(relative(0.5))
-                        .text_color(solid(palette.secondary))
-                        .child(say(value)),
-                ),
-            ),
+            Kind::Info(value) => row.child(line(item.title.into(), Some(value.into()))),
             Kind::Action(_) => {
                 let row = row.child(
                     line(item.title.into(), detail)
@@ -327,6 +456,7 @@ impl Settings {
     fn slider(
         &self,
         key: &'static str,
+        look: SliderLook,
         level: f32,
         live: bool,
         cx: &mut Context<Self>,
@@ -338,6 +468,34 @@ impl Settings {
         let top = dp((TOUCH - TRACK) / 2.);
         let (outer, inner) = (dp(TRACK / 2.), dp(2.));
         let accent = solid(self.look.accent);
+        // Android's volumes have no dots; a slider with few steps has one at
+        // each, any other one at its end.
+        let steps = match look {
+            SliderLook::Volume => 0,
+            SliderLook::Side => (1.0 / catalog::level_step(key)).round() as usize,
+            SliderLook::Plain | SliderLook::Steps => 1,
+        };
+        let steps = if steps > 20 { 1 } else { steps };
+        let dots = (0..=steps)
+            .filter(|_| steps > 0)
+            .map(|step| step as f32 / steps as f32)
+            // Not at the grip, nor at the start of one with a dot only at
+            // its end.
+            .filter(|at| (at - level).abs() > 0.03 && (steps > 1 || *at > 0.0))
+            .map(|at| {
+                div()
+                    .absolute()
+                    .left(relative(at))
+                    .ml(dp(TRACK / 2. * (1. - 2. * at) - DOT / 2.))
+                    .top(dp((TOUCH - DOT) / 2.))
+                    .size(dp(DOT))
+                    .rounded_full()
+                    .bg(if at < level {
+                        solid(self.look.on_accent)
+                    } else {
+                        accent
+                    })
+            });
         let travel = div()
             .absolute()
             .top_0()
@@ -386,7 +544,8 @@ impl Settings {
                     .h(dp(GRIP_HEIGHT))
                     .rounded_full()
                     .bg(accent),
-            );
+            )
+            .children(dots);
         let slider = div().relative().h(dp(TOUCH)).child(travel);
         if !live {
             return slider;

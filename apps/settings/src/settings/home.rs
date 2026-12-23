@@ -23,7 +23,7 @@ impl Settings {
             .map(|pages| self.pages(pages, layer, cx))
             // Wider apart than a title and its cards.
             .enumerate()
-            .map(|(ix, run)| run.when(ix > 0, |run| run.pt(dp(6.))))
+            .map(|(ix, run)| run.when(ix > 0, |run| run.pt(dp(16.) - gpui::px(larks_look::INSET))))
             .collect()
     }
 

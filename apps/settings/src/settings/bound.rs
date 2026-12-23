@@ -17,6 +17,44 @@ use crate::fingerprint::{self, Opened};
 use crate::lock::{self, Outcome};
 use crate::wallpaper;
 
+/// Whether a row that depends on another is on its page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Standing {
+    Shown,
+    /// There, but faint and still until a switch is on.
+    Faint,
+    Hidden,
+}
+
+/// How a row stands when the one it depends on stands as `other`: one that
+/// waits for a `switch` to be on shows faint meanwhile, as Android's
+/// dependencies do, and one that goes with another option is gone.
+fn depends(other: Standing, switch: bool, met: bool) -> Standing {
+    match (other, met) {
+        (Standing::Hidden, _) => Standing::Hidden,
+        (other, true) => other,
+        (_, false) if switch => Standing::Faint,
+        (_, false) => Standing::Hidden,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Standing::*, depends};
+
+    #[test]
+    fn rows_wait_for_a_switch_faint_and_for_an_option_hidden() {
+        assert_eq!(depends(Shown, true, true), Shown);
+        assert_eq!(depends(Shown, true, false), Faint);
+        assert_eq!(depends(Shown, false, false), Hidden);
+        // What goes with a faint row is faint, and with a hidden one hidden.
+        assert_eq!(depends(Faint, true, true), Faint);
+        assert_eq!(depends(Faint, true, false), Faint);
+        assert_eq!(depends(Faint, false, false), Hidden);
+        assert_eq!(depends(Hidden, true, true), Hidden);
+    }
+}
+
 impl Settings {
     /// The value at `path` in Larks's document, when it is there.
     pub(super) fn kept(&self, path: &str) -> Option<&Value> {
@@ -78,20 +116,29 @@ impl Settings {
         }
     }
 
-    /// Whether a row shows now: some only go with one option of another,
-    /// or with a toggle off (0) or on (1), and only while that one shows
+    /// How a row stands now: some only go with one option of another, or
+    /// with a toggle off (0) or on (1), and only while that one shows
     /// (Android's preference dependencies chain).
-    pub(super) fn applies(&self, item: &Item) -> bool {
-        item.only.is_none_or(|(key, options)| {
-            catalog::find(key).is_some_and(|each| {
-                self.applies(each)
-                    && match each.kind {
-                        Kind::Toggle(_) => Some(usize::from(self.on(each))),
-                        _ => self.picked(each),
-                    }
-                    .is_some_and(|picked| options.contains(&picked))
-            })
-        })
+    pub(super) fn row_standing(&self, item: &Item) -> Standing {
+        let Some((key, options)) = item.only else {
+            return Standing::Shown;
+        };
+        let Some(other) = catalog::find(key) else {
+            return Standing::Hidden;
+        };
+        let toggle = matches!(other.kind, Kind::Toggle(_));
+        let picked = if toggle {
+            Some(usize::from(self.on(other)))
+        } else {
+            self.picked(other)
+        };
+        let met = picked.is_some_and(|picked| options.contains(&picked));
+        depends(self.row_standing(other), toggle && options == [1], met)
+    }
+
+    /// Whether a row is on its page, faint or not.
+    pub(super) fn shows(&self, item: &Item) -> bool {
+        self.row_standing(item) != Standing::Hidden
     }
 
     fn own_picked(&self, item: &Item) -> Option<usize> {
@@ -182,7 +229,7 @@ impl Settings {
         if let Some(shown) = self.own_shown(item) {
             return shown;
         }
-        let Kind::Choice(options, _) = item.kind else {
+        let (Kind::Choice(options, _) | Kind::Segmented(options, _)) = item.kind else {
             return SharedString::default();
         };
         match (self.picked(item), item.key) {
@@ -224,7 +271,12 @@ impl Settings {
         done: bool,
         cx: &mut Context<Self>,
     ) {
-        let level = (level.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+        let level = level.clamp(0.0, 1.0);
+        // A level kept in steps of its own is rounded to those.
+        let level = match catalog::whole_steps(item.key) {
+            Some(_) => level,
+            None => (level * 100.0).round() / 100.0,
+        };
         match item.source {
             Source::Range(path, low, high) => {
                 let value = if let Some((_, _, step, _)) = catalog::whole_steps(item.key) {
@@ -323,7 +375,7 @@ impl Settings {
 
     /// Shows the options of a choice in a dialog.
     pub(super) fn choose(&mut self, item: &'static Item, cx: &mut Context<Self>) {
-        let Kind::Choice(options, _) = item.kind else {
+        let (Kind::Choice(options, _) | Kind::Segmented(options, _)) = item.kind else {
             return;
         };
         if item.key == "statusbar.dateformat" {

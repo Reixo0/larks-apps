@@ -194,9 +194,10 @@ pub mod motion {
 /// Handhelds run at scale 2 for 225 ppi.
 pub mod mobile {
     /// Logical pixels in an Android dp: Larks lays handheld panels out at
-    /// 225 logical pixels per inch (larksd's HANDHELD_LOGICAL_PPI) and a dp
-    /// is 1/160 inch, so one dp is the same on every Larks phone.
-    pub const DP: f32 = 225.0 / 160.0;
+    /// 225 logical pixels per inch (larksd's HANDHELD_LOGICAL_PPI), and the
+    /// shell draws Android's parts at 234 to 160 dp (468 dpi at two pixels
+    /// to one), so the apps' match them and Android's own.
+    pub const DP: f32 = 234.0 / 160.0;
     /// Larks's status strip, above the window: the app is configured below
     /// it, and the strip is painted with the window's pixel at (5, 5).
     pub const STATUS_STRIP: f32 = 48.0;
@@ -329,6 +330,9 @@ pub struct Look {
     pub accent: u32,
     /// Text and icons on an accent fill.
     pub on_accent: u32,
+    /// A page's main switch: its fill, and the text on it.
+    pub container: u32,
+    pub on_container: u32,
     /// The accent for text on opaque surfaces: readable against canvas.
     pub accent_text: u32,
     /// Alpha of the glass tint behind the whole window. At 1.0 the window is
@@ -439,6 +443,8 @@ impl Look {
             palette,
             accent,
             on_accent: on(accent),
+            container: lerp_rgb(palette.canvas, accent, 0.35),
+            on_container: palette.foreground,
             accent_text: readable_toward(accent, palette.foreground, palette.canvas),
             window_alpha: window_alpha.clamp(MIN_WINDOW_ALPHA, 1.0),
             panel_alpha: panel_alpha.clamp(0.0, 1.0),
@@ -486,6 +492,8 @@ impl Look {
         // The palette's own pair, unless the accent is another colour.
         if color("primary", !self.accent) == self.accent {
             self.on_accent = color("on_primary", self.on_accent);
+            self.container = color("primary_container", self.container);
+            self.on_container = color("on_primary_container", self.on_container);
         }
         self.accent_text =
             readable_toward(self.accent, self.palette.foreground, self.palette.raised);
@@ -573,7 +581,8 @@ impl Look {
     }
 }
 
-const FALLBACK_FONTS: [&str; 5] = [
+const FALLBACK_FONTS: [&str; 6] = [
+    "Google Sans Flex",
     "Noto Sans",
     "Adwaita Sans",
     "Inter",

@@ -57,6 +57,10 @@ Inside the apps, the icons are Google's [Material Symbols](https://github.com/go
 (Rounded, filled), under the Apache License 2.0, kept in
 `libraries/larks-look-gpui/LICENSE-material-symbols`.
 
+The apps are set in Google Sans Flex, installed as a system font from
+`fonts/google-sans-flex`, unmodified, under the SIL Open Font License 1.1 kept
+beside it.
+
 On the phone, an app's `.desktop` file goes in `~/.local/share/applications`
 and its icon in `~/.local/share/icons/hicolor/512x512/apps`; the `Icon=` key
 names it.

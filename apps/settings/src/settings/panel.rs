@@ -47,24 +47,28 @@ impl Settings {
             )];
         };
         let live = layer.live();
-        let mut parts = Vec::new();
+        let mut parts = vec![self.first_title("Brightness")];
+        let mut cards = self.cards();
         if let Some(level) = display.brightness {
-            parts.push(island(&self.look).child(self.level_row(
+            cards = cards.child(self.level_row(
                 BRIGHTNESS,
-                Some(Icon::Display),
-                "Brightness",
+                None,
+                "Brightness level",
                 None,
                 level,
                 live,
-                (true, true),
+                (true, false),
                 cx,
                 Rc::new(|this, level, _, cx| this.set_brightness(level, cx)),
-            )));
+            ));
         }
 
         // Adaptive brightness goes with the slider.
         let (adaptive, sections) = sections.split_at(1);
-        parts.extend(self.page(adaptive, layer, cx));
+        let alone = display.brightness.is_none();
+        let items = adaptive.iter().flat_map(|section| section.items);
+        cards = cards.children(items.map(|item| self.setting(item, alone, true, layer, cx)));
+        parts.push(cards);
 
         parts.push(self.chip_row("Screen"));
         let timeout = self
@@ -72,11 +76,9 @@ impl Settings {
                 "display.timeout",
                 None,
                 "Screen timeout",
-                Some("When nothing touches it".into()),
+                Some(screen_off(prefs.screen_off).into()),
                 (true, display.output.is_none()),
-            )
-            .child(self.value(screen_off(prefs.screen_off)))
-            .child(self.chevron());
+            );
         let mut screen = island(&self.look)
             .child(self.live(timeout, live, cx, |this, _, cx| this.choose_screen_off(cx)));
         if let Some(output) = display
@@ -85,16 +87,14 @@ impl Settings {
             .filter(|output| output.rates.len() > 1)
         {
             let rate = self
-                .row("display.rate", None, "Refresh rate", None, (false, true))
-                .child(self.value(hertz(output.rate)))
-                .child(self.chevron());
+                .row("display.rate", None, "Refresh rate", Some(hertz(output.rate).into()), (false, true));
             screen =
                 screen
                     .child(self.separator())
                     .child(self.live(rate, live, cx, |this, _, cx| this.choose_rate(cx)));
         }
         parts.push(screen);
-        parts.extend(self.page(sections, layer, cx));
+        parts.extend(self.sections(sections, false, layer, cx));
         parts
     }
 

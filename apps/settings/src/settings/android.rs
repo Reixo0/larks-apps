@@ -557,7 +557,7 @@ impl Settings {
                     .map(|android| android.package.clone())
                     .unwrap_or_default()
                     .into();
-                let row = self.app_row(app, ends).child(self.chevron());
+                let row = self.app_row(app, ends);
                 self.live(row, live, cx, move |this, window, cx| {
                     let package = package.clone();
                     this.open(Screen::AndroidApp { package }, window, cx)
@@ -598,8 +598,7 @@ impl Settings {
     /// Titled rows, each with its value.
     fn value_rows(&self, rows: Vec<(&'static str, String)>) -> Div {
         self.rows_island(rows.into_iter(), |(title, value), ends| {
-            self.row(title, None, tr(title), None, ends)
-                .child(self.value(value))
+            self.row(title, None, tr(title), Some(value.into()), ends)
         })
     }
 
@@ -744,8 +743,7 @@ impl Settings {
                     div()
                         .when(ix > 0, |row| row.child(self.separator()))
                         .child(
-                            self.row(title, None, tr(title), None, (ix == 0, false))
-                                .child(self.value(about::bytes(bytes))),
+                            self.row(title, None, tr(title), Some(about::bytes(bytes).into()), (ix == 0, false)),
                         )
                 }))
                 .child(
@@ -770,8 +768,7 @@ impl Settings {
         parts.push(self.chip_row("About"));
         parts.push(
             self.rows_island(about_rows.into_iter(), |(title, value), ends| {
-                self.row(title, None, tr(title), None, ends)
-                    .child(self.value(value))
+                self.row(title, None, tr(title), Some(value.into()), ends)
             }),
         );
 
@@ -782,8 +779,7 @@ impl Settings {
                 "Permissions and notifications",
                 Some(tr("In Android's settings").into()),
                 (true, true),
-            )
-            .child(self.chevron());
+            );
         let package_owned = package.to_string();
         parts.push(
             island(&self.look).child(self.live(more, live, cx, move |this, _, cx| {

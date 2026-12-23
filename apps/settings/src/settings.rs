@@ -42,7 +42,7 @@ use std::time::{Duration, Instant};
 
 use futures_lite::FutureExt;
 
-use larks_look::mobile::{GROUP_HEIGHT, ScrollAway, bottom_inset, content_bottom, content_top};
+use larks_look::mobile::{ScrollAway, bottom_inset, content_bottom};
 use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
 use larks_look_gpui::input::{Submitted, TextInput};
 use larks_look_gpui::{backing, chip, dp, say, solid};
@@ -242,11 +242,36 @@ struct Motion {
 }
 
 /// From the window's edge to the cards, in dp.
-const GUTTER: f32 = 14.0;
+const GUTTER: f32 = 16.0;
 
-/// Height of the bar over the content, from the window's top edge, lp.
-fn top_bar() -> f32 {
-    INSET + content_top()
+/// Where the bar over a screen has things, as Android's Settings: the home
+/// screen's search bar is as tall as a card, a page's title less.
+struct Bar {
+    /// From the window's top edge to what the bar holds, lp.
+    top: f32,
+    /// Height of that, in dp.
+    holds: f32,
+    /// Height of the bar, lp: the content scrolls under it.
+    height: f32,
+    /// From the window's top edge to where the content starts, lp.
+    content: f32,
+}
+
+fn bar(screen: &Screen) -> Bar {
+    match screen {
+        Screen::Home => Bar {
+            top: 12.5,
+            holds: 72.0,
+            height: 126.0,
+            content: 138.5,
+        },
+        _ => Bar {
+            top: INSET,
+            holds: 46.4,
+            height: 82.5,
+            content: 106.5,
+        },
+    }
 }
 
 /// How far the screen pushed aside moves left, in screen widths, as the
@@ -1443,7 +1468,7 @@ impl Settings {
     fn follow_scroll(&mut self) {
         match self.scrolled(&self.screen) {
             Some(offset) if self.screen == Screen::Home && !self.searching => {
-                self.top_away.follow(offset, top_bar());
+                self.top_away.follow(offset, bar(&Screen::Home).height);
             }
             offset => self.top_away = ScrollAway::shown(offset.unwrap_or(0.0)),
         }
@@ -1620,7 +1645,7 @@ impl Settings {
             .overflow_y_scroll()
             .track_scroll(&scroll)
             .px(dp(GUTTER))
-            .pt(px(content_top()))
+            .pt(px(bar(screen).content - INSET))
             .pb(px(self.list_bottom(now)))
             .flex()
             .flex_col()
@@ -1702,19 +1727,26 @@ impl Settings {
     fn top_group(&self, width: f32, now: Instant, cx: &mut Context<Self>) -> Div {
         let contents = |screen: &Screen, layer: Layer, cx: &mut Context<Self>| {
             let (shift, opacity) = self.arrival.shift(layer, now);
+            let bar = bar(screen);
             div()
                 .id(match layer {
                     Layer::Shown => "shown-top",
                     Layer::Leaving => "leaving-top",
                 })
                 .absolute()
-                .top(px(INSET))
-                .h(dp(GROUP_HEIGHT))
+                .top_0()
+                .h(px(bar.height))
+                .pt(px(bar.top))
                 .left(px(shift * width))
                 .w_full()
                 .px(dp(GUTTER))
+                .bg(backing(&self.look))
                 .opacity(opacity * self.arrival.group(now))
-                .child(self.top_contents(screen, layer, cx))
+                .child(
+                    div()
+                        .h(dp(bar.holds))
+                        .child(self.top_contents(screen, layer, cx)),
+                )
         };
         let leaving = self
             .arrival
@@ -1723,15 +1755,21 @@ impl Settings {
             .filter(|_| self.arrival.gone(now).is_some())
             .map(|screen| contents(screen, Layer::Leaving, cx));
         let shown = contents(&self.screen, Layer::Shown, cx);
+        let height = self
+            .arrival
+            .leaving
+            .as_ref()
+            .filter(|_| leaving.is_some())
+            .map_or(0.0, |screen| bar(screen).height)
+            .max(bar(&self.screen).height);
         div()
             .absolute()
             .top(px(-self.top_away.away()))
             .left_0()
             .right_0()
-            .h(px(top_bar()))
+            .h(px(height))
             .occlude()
             .overflow_hidden()
-            .bg(backing(&self.look))
             .children(leaving)
             .child(shown)
     }
@@ -1819,6 +1857,7 @@ impl Render for Settings {
             .on_action(cx.listener(Self::back))
             .bg(backing(&self.look))
             .font(self.font.clone())
+            .line_height(gpui::relative(parts::LINE))
             .text_color(solid(self.look.palette.foreground))
             .children(leaving)
             .child(shown)

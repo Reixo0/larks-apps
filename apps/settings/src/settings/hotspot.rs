@@ -232,15 +232,12 @@ impl Settings {
         let ssid = self.hotspot.ssid.clone();
         let password = self.hotspot.password.clone();
         let band_5ghz = self.hotspot.band_5ghz;
-        let power_row = self
-            .row(
-                "hotspot-toggle",
-                Some(Icon::Hotspot),
-                "Wi-Fi hotspot",
-                Some(toggle_detail.into()),
-                (true, true),
-            )
-            .child(self.toggle(self.hotspot.active));
+        let power_row = self.main_switch(
+            "hotspot-toggle",
+            "Use Wi-Fi hotspot",
+            Some(toggle_detail.into()),
+            self.hotspot.active,
+        );
         let power_row = self.live(power_row, live, cx, move |this, _, cx| {
             let ssid = ssid.clone();
             let password = password.clone();
@@ -257,7 +254,7 @@ impl Settings {
                 }
             });
         });
-        parts.push(island(&self.look).child(power_row));
+        parts.push(gpui::div().child(power_row));
 
         parts.push(self.chip_row("Configuration"));
         let ssid_row = self
@@ -267,8 +264,7 @@ impl Settings {
                 "Hotspot name",
                 Some(self.hotspot.ssid.clone().into()),
                 (true, false),
-            )
-            .child(self.chevron());
+            );
         let ssid_row = self.live(ssid_row, live, cx, |this, window, cx| {
             this.ask_hotspot_ssid(window, cx);
         });
@@ -278,10 +274,10 @@ impl Settings {
                 "hotspot-password",
                 None,
                 "Hotspot password",
-                Some(self.hotspot.password.clone().into()),
+                // Never in the clear on the page.
+                Some("\u{2022}".repeat(8).into()),
                 (false, false),
-            )
-            .child(self.chevron());
+            );
         let pw_row = self.live(pw_row, live, cx, |this, window, cx| {
             this.ask_hotspot_password(window, cx);
         });

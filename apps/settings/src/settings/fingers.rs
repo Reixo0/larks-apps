@@ -65,11 +65,9 @@ impl Settings {
                             SharedString::from(finger.clone()),
                             Some(Icon::Fingerprint),
                             self.finger_name(&finger),
-                            None,
+                            removing.then(|| "Removing…".into()),
                             ends,
-                        )
-                        .when(removing, |row| row.child(self.value("Removing…")))
-                        .when(!removing, |row| row.child(self.chevron()));
+                        );
                     self.live(row, live, cx, move |this, window, cx| {
                         this.ask_finger(Some(finger.clone()), window, cx)
                     })

@@ -190,7 +190,7 @@ impl Settings {
     ) -> Vec<Div> {
         let state = &self.privacy;
         let live = layer.live() && state.present;
-        let mut parts = vec![self.chip_row("Access")];
+        let mut parts = vec![self.first_title("Access")];
         parts.push(self.rows_island(
             KINDS.iter().enumerate(),
             |(ix, &(kind, title, glyph, _)), ends| {
@@ -248,7 +248,7 @@ impl Settings {
             );
         }
 
-        parts.extend(self.page(sections, layer, cx));
+        parts.extend(self.sections(sections, false, layer, cx));
         parts
     }
 

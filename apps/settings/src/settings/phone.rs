@@ -4,7 +4,7 @@
 //! here or on the Bluetooth page; everything else is read, not set.
 
 use larks_look::words::{fill, tr};
-use larks_look_gpui::{Icon, control_fill, dp, island, solid};
+use larks_look_gpui::{Icon, control_fill, dp, island, say, solid};
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*};
 
 use super::parts::ROW_PAD;
@@ -65,16 +65,13 @@ impl Settings {
             match row {
                 None => {
                     let row = self
-                        .row("about-name", None, "Device name", None, ends)
-                        .child(self.value(name.clone()))
-                        .when(renames, |row| row.child(self.chevron()));
+                        .row("about-name", None, "Device name", Some(name.clone().into()), ends);
                     self.live(row, renames, cx, |this, window, cx| {
                         this.ask_name(window, cx)
                     })
                 }
                 Some((title, value)) => self
-                    .row(title, None, title, None, ends)
-                    .child(self.value(value)),
+                    .row(title, None, title, Some(value.into()), ends),
             }
         }));
 
@@ -111,8 +108,10 @@ impl Settings {
             parts.push(self.rows_island(
                 hardware.into_iter(),
                 |(title, value, detail), ends| {
-                    self.row(title, None, title, detail, ends)
-                        .child(self.value(value))
+                    self.row(title, None, title, Some(match detail {
+                        Some(detail) => format!("{} · {}", say(value), say(detail)).into(),
+                        None => value.into(),
+                    }), ends)
                 },
             ));
         }
@@ -139,8 +138,10 @@ impl Settings {
             parts.push(self.rows_island(
                 software.into_iter(),
                 |(title, value, detail), ends| {
-                    self.row(title, None, title, detail, ends)
-                        .child(self.value(value))
+                    self.row(title, None, title, Some(match detail {
+                        Some(detail) => format!("{} · {}", say(value), say(detail)).into(),
+                        None => value.into(),
+                    }), ends)
                 },
             ));
         }
@@ -166,8 +167,7 @@ impl Settings {
             parts.push(self.chip_row("Device identifiers"));
             parts.push(
                 self.rows_island(identifiers.into_iter(), |(title, value), ends| {
-                    self.row(title, None, title, None, ends)
-                        .child(self.value(value))
+                    self.row(title, None, title, Some(value.into()), ends)
                 }),
             );
         }

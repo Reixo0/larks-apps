@@ -1191,23 +1191,29 @@ pub static GROUPS: &[&[Page]] = &[
                 icon: Icon::Speaker,
                 summary: "Volume, ringtone, vibration",
                 content: Content::Settings(&[
-                    lead(&[item("sound.output", "Play media to", Kind::Opens).from(Source::Own)]),
-                    section(
-                        "Volume",
+                    lead(
                         &[
+                            item("sound.output", "Audio will play on", Kind::Opens)
+                                .icon(Icon::Speaker)
+                                .from(Source::Own),
                             item("sound.media", "Media volume", Kind::Slider(0.0))
+                                .icon(Icon::Music)
                                 .from(Source::Volume(Role::Media)),
                             item("sound.call", "Call volume", Kind::Slider(0.0))
+                                .icon(Icon::Phone)
                                 .from(Source::Volume(Role::Call)),
                             item("sound.ring", "Ring volume", Kind::Slider(0.0))
+                                .icon(Icon::Bell)
                                 .from(Source::Volume(Role::Ringtone)),
                             item(
                                 "sound.notificationvolume",
                                 "Notification volume",
                                 Kind::Slider(0.0),
                             )
+                            .icon(Icon::Bell)
                             .from(Source::Volume(Role::Notification)),
                             item("sound.alarm", "Alarm volume", Kind::Slider(0.0))
+                                .icon(Icon::Recent)
                                 .from(Source::Volume(Role::Alarm)),
                             item(
                                 "sound.ringer",
@@ -3233,6 +3239,69 @@ pub fn meant(key: &str, level: f32) -> f32 {
         }
         _ => level,
     }
+}
+
+/// How a slider's row is laid out, as on the page Android has it on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SliderLook {
+    /// Only the title and the track.
+    Plain,
+    /// The value at the title's end: Lawnchair's.
+    Side,
+    /// The row's icon after the track, and no value: the volumes.
+    Volume,
+    /// The value under the title, a step less and more beside the track and
+    /// back to the start under it: EvolutionX's CustomSeekBarPreference.
+    Steps,
+}
+
+pub fn slider_look(key: &str) -> SliderLook {
+    let from = |pages: &[&str]| pages.iter().any(|page| key.starts_with(page));
+    if key == "display.brightness" || key == "display.nightlight.intensity" {
+        SliderLook::Plain
+    } else if find(key).is_some_and(|item| matches!(item.source, Source::Volume(_))) {
+        SliderLook::Volume
+    } else if from(&["statusbar.", "quicksettings.", "lockscreen.", "sound."]) {
+        SliderLook::Steps
+    } else {
+        SliderLook::Side
+    }
+}
+
+/// How much of a slider one step is.
+pub fn level_step(key: &str) -> f32 {
+    whole_steps(key).map_or(0.01, |(low, high, step, _)| step / (high - low))
+}
+
+/// The level a slider starts on.
+pub fn start_level(key: &str) -> Option<f32> {
+    match find(key)?.kind {
+        Kind::Slider(start) => Some(start),
+        _ => None,
+    }
+}
+
+/// The switch that turns what a page is about on or off, when `section`
+/// leads with it: a pill over the page's cards.
+pub fn main_switch(section: &'static Section) -> Option<&'static Item> {
+    let item = section.items.first()?;
+    let main = item.key.ends_with(".on")
+        || item.key.ends_with(".use")
+        || ["android.run", "dock.show", "glance.show"].contains(&item.key);
+    (section.title.is_none() && main && matches!(item.kind, Kind::Toggle(_))).then_some(item)
+}
+
+/// The main switch of the page `item` opens, when Android has it on the row
+/// too.
+pub fn linked_switch(item: &Item) -> Option<&'static Item> {
+    if ["sound.vibration", "notifications.history"].contains(&item.key) {
+        return None;
+    }
+    let (Content::Settings(sections) | Content::History(sections)) = sub_page(item.key)?.content
+    else {
+        return None;
+    };
+    main_switch(sections.first()?)
 }
 
 /// EvolutionX's status bar logos (statusbar_logo_labels): LogoImage's

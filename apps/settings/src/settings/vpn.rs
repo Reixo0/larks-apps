@@ -465,8 +465,7 @@ impl Settings {
                         file.name,
                         Some(detail.into()),
                         ends,
-                    )
-                    .child(self.chevron());
+                    );
                 let path = file.path;
                 self.live(row, live, cx, move |this, _, cx| {
                     let path = path.clone();

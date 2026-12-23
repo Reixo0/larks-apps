@@ -12,7 +12,7 @@ use std::rc::Rc;
 use larks_look_gpui::{Icon, dp, icon, island, solid};
 use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*};
 
-use super::parts::{Fill, ROW_PAD};
+use super::parts::{Fill, ROW_PAD, RUN_GAP};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::wifi::{self, Address, Metered, Phase, Security};
 
@@ -85,18 +85,17 @@ impl Settings {
             )];
         }
 
-        let switch = self.row(
+        let enabled = state.enabled;
+        let switch = self.main_switch(
             "wifi-on",
-            Some(Icon::Wifi),
             "Use Wi-Fi",
             state
                 .blocked
                 .then(|| "Off by airplane mode or a hardware switch".into()),
-            (true, state.current.is_none() || !state.enabled),
+            enabled,
         );
-        let enabled = state.enabled;
         let switch = self.live(
-            switch.child(self.toggle(enabled)),
+            switch,
             live,
             cx,
             move |this, _, cx| this.set_wifi(!enabled, cx),
@@ -109,11 +108,11 @@ impl Settings {
                 Some(glyph),
                 current.name.clone(),
                 Some(detail.into()),
-                (false, true),
+                (true, true),
             );
             match current.saved.clone() {
                 Some(id) => self.live(
-                    row.child(self.chevron()),
+                    row,
                     live,
                     cx,
                     move |this, window, cx| {
@@ -131,9 +130,11 @@ impl Settings {
                 None => row,
             }
         });
-        let mut parts = vec![island(&self.look).child(switch).children(
-            current.map(|current| div().child(self.separator()).child(current)),
-        )];
+        let mut parts = vec![
+            div()
+                .child(switch)
+                .children(current.map(|current| div().pt(dp(RUN_GAP)).child(current))),
+        ];
 
         if enabled {
             if state.networks.is_empty() {
@@ -164,8 +165,7 @@ impl Settings {
                     count => fill("{count} networks", &[("count", &count.to_string())]).into(),
                 }),
                 (true, !enabled),
-            )
-            .child(self.chevron());
+            );
         let saved = self.live(saved, live, cx, |this, window, cx| {
             this.open(Screen::SavedNetworks, window, cx)
         });
@@ -268,8 +268,7 @@ impl Settings {
                         saved.name.clone(),
                         Some(detail.into()),
                         ends,
-                    )
-                    .child(self.chevron());
+                    );
                 let id: SharedString = saved.id.clone().into();
                 self.live(row, live, cx, move |this, window, cx| {
                     let id = id.clone();
@@ -435,8 +434,7 @@ impl Settings {
             parts.push(self.chip_row("Connection"));
             parts.push(
                 self.rows_island(info.into_iter(), |(title, value), ends| {
-                    self.row(title, None, title, None, ends)
-                        .child(self.value(value))
+                    self.row(title, None, title, Some(value.into()), ends)
                 }),
             );
         }
@@ -465,11 +463,9 @@ impl Settings {
                     "metered",
                     None,
                     "Metered",
-                    Some("Billed by the amount of data".into()),
+                    Some(METERED[picked].1.into()),
                     (false, false),
-                )
-                .child(self.value(METERED[picked].1))
-                .child(self.chevron());
+                );
             let id = saved.id.clone();
             rows.push(self.live(row, live, cx, move |this, _, cx| {
                 let id = id.clone();
@@ -496,11 +492,9 @@ impl Settings {
                     "address",
                     None,
                     "Address",
-                    Some("The hardware address the network sees".into()),
+                    Some(ADDRESSES[picked].1.into()),
                     (false, false),
-                )
-                .child(self.value(ADDRESSES[picked].1))
-                .child(self.chevron());
+                );
             let id = saved.id.clone();
             rows.push(self.live(row, live, cx, move |this, _, cx| {
                 let id = id.clone();

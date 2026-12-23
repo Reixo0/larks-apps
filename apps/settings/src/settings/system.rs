@@ -13,7 +13,7 @@ use larks_look::words::{self, fill, tr};
 use larks_look_gpui::{Icon, dp};
 use serde_json::{Value, json};
 
-use super::parts::{ROW_GAP, ROW_PAD};
+use super::parts::{ROW_FOOT, ROW_GAP, ROW_HEIGHT, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog::{self, Item, Section};
 use crate::{about, apps, clock, language, larks, larksdroid};
@@ -231,10 +231,8 @@ impl Settings {
             }),
             "time.date" => Some(clock::date_text(&now).into()),
             "time.time" => Some(clock::time_text(&now, twenty_four).into()),
-            "display.adaptive" => {
-                let on = catalog::find("display.adaptive.use").is_some_and(|item| self.on(item));
-                Some(if on { "On" } else { "Off" }.into())
-            }
+            // Its switch is on the row.
+            "display.adaptive" => Some("".into()),
             "display.dark" => self.schedule_shown("display.dark.use", "display.dark"),
             "display.nightlight" => {
                 self.schedule_shown("display.nightlight.use", "display.nightLight")
@@ -544,7 +542,8 @@ impl Settings {
             .items_center()
             .gap(dp(ROW_GAP))
             .px(dp(ROW_PAD))
-            .py(dp(10.))
+            .py(dp(ROW_FOOT))
+            .min_h(dp(ROW_HEIGHT))
             .when(first, |row| row.rounded_t(radius))
             .when(last, |row| row.rounded_b(radius))
             .child(div().flex_none().size(dp(APP_ICON)).child(picture))

@@ -69,12 +69,11 @@ impl Settings {
             parts.push(self.chip_row("Battery"));
             parts.push(
                 self.rows_island(details.into_iter(), |(title, value), ends| {
-                    self.row(title, None, title, None, ends)
-                        .child(self.value(value))
+                    self.row(title, None, title, Some(value.into()), ends)
                 }),
             );
         }
-        parts.extend(self.page(sections, layer, cx));
+        parts.extend(self.sections(sections, false, layer, cx));
         parts
     }
 

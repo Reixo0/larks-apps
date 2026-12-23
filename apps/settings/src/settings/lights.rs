@@ -17,7 +17,7 @@ use gpui::{
 };
 
 use super::page::FAINT;
-use super::parts::{CARD_CORNER, ROW_PAD};
+use super::parts::{CARD_CORNER, ROW_FOOT, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::lights::{self, Effect, FAN, Light, Lights};
 
@@ -257,8 +257,7 @@ impl Settings {
                     "Light effect settings",
                     Some("Notifications, alarms, calls, charging".into()),
                     (true, true),
-                )
-                .child(self.chevron());
+                );
             parts.push(
                 self.cards().child(self.live(row, live, cx, |this, window, cx| {
                     this.open(Screen::LightEffects, window, cx)
@@ -326,7 +325,7 @@ impl Settings {
     pub(super) fn light_effects_screen(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
         let live = layer.live();
         let now = Instant::now();
-        let mut parts = vec![self.chip_row("While these happen, every light shows their effect")];
+        let mut parts = vec![self.first_title("While these happen, every light shows their effect")];
         for keys in &EVENTS {
             parts.push(self.light_island(keys, live, now, cx));
         }
@@ -368,7 +367,7 @@ impl Settings {
             .items_center()
             .gap(dp(8.))
             .pl(dp(ROW_PAD))
-            .py(dp(12.))
+            .py(dp(ROW_FOOT))
             .rounded_tl(radius)
             .rounded_bl(foot)
             .child(self.text_column(title, None))
@@ -377,7 +376,7 @@ impl Settings {
             .id(keys.on)
             .flex_none()
             .px(dp(ROW_PAD))
-            .py(dp(12.))
+            .py(dp(ROW_FOOT))
             .rounded_tr(radius)
             .rounded_br(foot)
             .child(self.switch(lit));
@@ -505,9 +504,7 @@ impl Settings {
             chosen.join(", ")
         };
         let row = self
-            .row(keys.lights, None, "Lights", None, (false, true))
-            .child(self.value(summary))
-            .child(self.chevron());
+            .row(keys.lights, None, "Lights", Some(summary.into()), (false, true));
         block =
             block
                 .child(self.live(row, live, cx, move |this, _, cx| {

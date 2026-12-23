@@ -130,8 +130,7 @@ impl Settings {
                 "From a file",
                 None,
                 (true, true),
-            )
-            .child(self.chevron());
+            );
         parts.push(
             island(&self.look).child(self.live(file, live, cx, move |this, window, cx| {
                 this.open(Screen::WallpaperFiles { monitor }, window, cx)
@@ -280,8 +279,7 @@ impl Settings {
                     name,
                     None,
                     (ix == 0, ix + 1 == count),
-                )
-                .child(self.chevron());
+                );
             list = list
                 .when(ix > 0, |list| list.child(self.separator()))
                 .child(self.live(row, live, cx, move |this, _, cx| {

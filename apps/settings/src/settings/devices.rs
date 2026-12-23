@@ -12,7 +12,7 @@ use std::rc::Rc;
 use larks_look_gpui::{Icon, dp, island, solid};
 use gpui::{Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*};
 
-use super::parts::{Fill, ROW_PAD};
+use super::parts::{Fill, ROW_PAD, RUN_GAP};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::bluetooth::{self, Ask, Device, Kind, Request};
 
@@ -63,19 +63,18 @@ impl Settings {
         };
         let live = layer.live();
         let powered = adapter.powered;
-        let switch = self.row(
+        let switch = self.main_switch(
             "bluetooth-on",
-            Some(Icon::Bluetooth),
             "Use Bluetooth",
             if adapter.blocked {
                 Some("Off by airplane mode or a hardware switch".into())
             } else {
                 None
             },
-            (true, false),
+            powered,
         );
         let switch = self.live(
-            switch.child(self.toggle(powered)),
+            switch,
             live,
             cx,
             move |this, _, cx| this.set_bluetooth(!powered, cx),
@@ -85,17 +84,14 @@ impl Settings {
                 "phone-name",
                 Some(Icon::Smartphone),
                 "Phone name",
-                None,
-                (false, true),
-            )
-            .child(self.value(adapter.name.clone()))
-            .child(self.chevron());
+                Some(adapter.name.clone().into()),
+                (true, true),
+            );
         let name = self.live(name, live, cx, |this, window, cx| this.ask_name(window, cx));
         let mut parts = vec![
-            island(&self.look)
+            div()
                 .child(switch)
-                .child(self.separator())
-                .child(name),
+                .child(div().pt(dp(RUN_GAP)).child(name)),
         ];
         if !powered {
             return parts;
@@ -289,8 +285,7 @@ impl Settings {
             hero,
             self.chip_row("About"),
             self.rows_island(info.into_iter(), |(title, value), ends| {
-                self.row(title, None, title, None, ends)
-                    .child(self.value(value))
+                self.row(title, None, title, Some(value.into()), ends)
             }),
         ]
     }

@@ -11,6 +11,7 @@ use gpui::{
     px,
 };
 
+use super::page::FAINT;
 use super::{Back, Layer, Motion, Settings};
 use larks_look_gpui::input::TextInput;
 
@@ -18,12 +19,20 @@ use larks_look_gpui::input::TextInput;
 pub(super) const ICON: f32 = 22.0;
 /// A row's padding from its island's edge, in dp.
 pub(super) const ROW_PAD: f32 = 16.0;
-/// Between a row's icon tile and its text, in dp.
-pub(super) const ROW_GAP: f32 = 14.0;
-/// A setting's icon tile, in dp.
-pub(super) const TILE: f32 = 33.0;
-/// A page's coloured circle, in dp.
-const CIRCLE: f32 = 36.0;
+/// Between a row's icon and its text, in dp.
+pub(super) const ROW_GAP: f32 = 12.0;
+/// The least height of a row, and the room over and under its text, in dp.
+pub(super) const ROW_HEIGHT: f32 = 72.0;
+pub(super) const ROW_FOOT: f32 = 16.0;
+/// The height of a row that is one line and a switch beside its link, in dp.
+const LINK_HEIGHT: f32 = 53.7;
+/// A page's coloured circle, and the box a setting's plain icon has the
+/// middle of, so the text of both starts at one line; in dp.
+const CIRCLE: f32 = 40.0;
+/// Between two runs of cards with no title, in dp.
+pub(super) const RUN_GAP: f32 = 18.0;
+/// The font's own line height, which Android's text has.
+pub(super) const LINE: f32 = 1.27;
 /// Between two cards of a run, in dp, and the radius of the corners that
 /// face each other there (settingslib_expressive_space_extrasmall1,
 /// settingslib_expressive_radius_extrasmall2).
@@ -193,6 +202,7 @@ impl Settings {
             .min_w_0()
             .truncate()
             .text_size(dp(22.))
+            .font_weight(FontWeight::MEDIUM)
             .child(say(title))
     }
 
@@ -227,8 +237,9 @@ impl Settings {
             .flex()
             .items_center()
             .gap(dp(ROW_GAP))
-            .pl(dp(ROW_PAD + 4.))
+            .pl(dp(26.))
             .pr(dp(4.))
+            .text_size(dp(20.))
             .rounded_full()
             .bg(solid(self.look.palette.glass))
             .border_1()
@@ -243,12 +254,19 @@ impl Settings {
     /// The name of the island under it, in accent text.
     pub(super) fn chip_row(&self, label: impl Into<SharedString>) -> Div {
         div()
-            .pt(dp(10.))
-            .px(dp(ROW_PAD))
+            .pt(dp(22.))
+            .pb(dp(4.))
+            .px(dp(8.))
             .text_size(dp(14.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(solid(self.look.accent_text))
             .child(say(label))
+    }
+
+    /// The title of a page's first cards: Android has it closer to the bar
+    /// than one between cards.
+    pub(super) fn first_title(&self, label: impl Into<SharedString>) -> Div {
+        self.chip_row(label).mt(-dp(13.3))
     }
 
     /// The gap between two rows of an island, which makes them cards of
@@ -279,6 +297,18 @@ impl Settings {
             .rounded_b(corner(last))
     }
 
+    /// A row that cannot be changed now: what it says is faint, on a card as
+    /// solid as the others.
+    pub(super) fn faint(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        row: impl IntoElement,
+        ends: (bool, bool),
+    ) -> Stateful<Div> {
+        self.card(div().id(id), ends)
+            .child(div().opacity(FAINT).child(row))
+    }
+
     /// An icon on a circle of the control fill, `size` dp.
     pub(super) fn tile(&self, glyph: Icon, size: f32) -> Div {
         div()
@@ -294,6 +324,17 @@ impl Settings {
                 dp(size * 0.58),
                 solid(self.look.palette.foreground),
             ))
+    }
+
+    /// A setting's icon, plain, in the middle of the room a page's circle
+    /// takes.
+    pub(super) fn plain_icon(&self, glyph: Icon) -> Div {
+        div()
+            .flex_none()
+            .w(dp(CIRCLE))
+            .flex()
+            .justify_center()
+            .child(icon(glyph, dp(24.), solid(self.look.palette.secondary)))
     }
 
     /// A page's icon on its coloured circle.
@@ -324,8 +365,8 @@ impl Settings {
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(dp(2.))
-            .child(div().child(say(title)))
+            .gap(dp(1.))
+            .child(div().font_weight(FontWeight::MEDIUM).child(say(title)))
             .children(detail.map(|detail| {
                 div()
                     .text_size(dp(14.))
@@ -349,8 +390,8 @@ impl Settings {
             .items_center()
             .gap(dp(ROW_GAP))
             .px(dp(ROW_PAD))
-            .py(dp(12.))
-            .min_h(dp(64.))
+            .py(dp(ROW_FOOT))
+            .min_h(dp(ROW_HEIGHT))
             .child(self.circle(glyph, hue))
             .child(self.text_column(title, Some(detail.into())));
         self.card(row, ends)
@@ -424,8 +465,9 @@ impl Settings {
         div().flex().gap(dp(10.)).children(buttons)
     }
 
-    /// A row of an island: an icon tile when there is `glyph`, the title and
-    /// the line under it, and `end` at its end.
+    /// A row of an island: its icon when there is `glyph`, the title and the
+    /// line under it. As on Android, a value goes under the title too, and
+    /// nothing marks a row that opens something.
     pub(super) fn row(
         &self,
         id: impl Into<gpui::ElementId>,
@@ -440,10 +482,129 @@ impl Settings {
             .items_center()
             .gap(dp(ROW_GAP))
             .px(dp(ROW_PAD))
-            .py(dp(12.))
-            .children(glyph.map(|glyph| self.tile(glyph, TILE)))
+            .py(dp(ROW_FOOT))
+            .min_h(dp(ROW_HEIGHT))
+            .children(glyph.map(|glyph| self.plain_icon(glyph)))
             .child(self.text_column(title, detail));
         self.card(row, ends)
+    }
+
+    /// A page's main switch: a pill of its own over the page's cards
+    /// (SettingsLib's MainSwitchBar), `said` under its title.
+    pub(super) fn main_switch(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        title: impl Into<SharedString>,
+        said: Option<SharedString>,
+        on: bool,
+    ) -> Stateful<Div> {
+        let ink = solid(self.look.on_container);
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(dp(ROW_GAP))
+            .min_h(dp(ROW_HEIGHT))
+            .pl(dp(33.))
+            .pr(dp(20.))
+            .py(dp(12.))
+            .rounded(dp(ROW_HEIGHT / 2.))
+            .bg(solid(self.look.container))
+            .text_color(ink)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(say(title))
+                    .children(said.map(|said| {
+                        div()
+                            .text_size(dp(14.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(say(said))
+                    })),
+            )
+            .child(self.toggle(on))
+    }
+
+    /// What a page's main switch does, in words over it.
+    pub(super) fn intro(&self, said: impl Into<SharedString>) -> Div {
+        div()
+            .px(dp(8.))
+            .pt(dp(8.))
+            .pb(dp(18.))
+            .child(say(said))
+    }
+
+    /// A card in two: `text` opens a page, and the switch past the line turns
+    /// it on or off without opening it (PrimarySwitchPreference).
+    #[expect(clippy::too_many_arguments)]
+    ///
+    /// A row of `one_line` is lower, as Android's.
+    pub(super) fn switch_link(
+        &self,
+        key: &'static str,
+        text: Div,
+        one_line: bool,
+        on: bool,
+        (first, last): (bool, bool),
+        live: bool,
+        cx: &mut Context<Self>,
+        open: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        flip: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        // Each half takes the card's corners for its press.
+        let corner = |end: bool| {
+            let round = px(self.look.group_radius());
+            if end { round } else { dp(CARD_CORNER).min(round) }
+        };
+        let (height, foot) = if one_line {
+            (LINK_HEIGHT, 0.0)
+        } else {
+            (ROW_HEIGHT, ROW_FOOT)
+        };
+        let link = div()
+            .id((key, 1usize))
+            .flex_1()
+            .min_w_0()
+            .min_h(dp(height))
+            .flex()
+            .items_center()
+            .gap(dp(2.))
+            .pl(dp(ROW_PAD))
+            .py(dp(foot))
+            .rounded_tl(corner(first))
+            .rounded_bl(corner(last))
+            .child(text.flex_1().min_w_0())
+            .child(self.chevron());
+        let switch = div()
+            .id((key, 2usize))
+            .flex_none()
+            .h_full()
+            .min_h(dp(height))
+            .flex()
+            .items_center()
+            .gap(dp(12.))
+            .pl(dp(3.))
+            .pr(dp(ROW_PAD))
+            .rounded_tr(corner(first))
+            .rounded_br(corner(last))
+            .child(
+                div()
+                    .w(dp(1.))
+                    .h(dp(40.))
+                    .bg(solid(self.look.palette.separator)),
+            )
+            .child(self.toggle(on));
+        let row = div()
+            .id(key)
+            .flex()
+            .items_center()
+            .child(self.live(link, live, cx, open))
+            .child(self.live(switch, live, cx, flip));
+        self.card(row, (first, last))
     }
 
     /// `rows` as a run of cards. Each row is told whether it is first and
@@ -471,9 +632,10 @@ impl Settings {
             .child(say(value))
     }
 
-    /// The chevron at the end of a row that opens something.
+    /// The chevron of a row that unfolds, or that opens a page beside a
+    /// switch.
     pub(super) fn chevron(&self) -> gpui::Svg {
-        icon(Icon::Chevron, dp(20.), solid(self.look.palette.secondary))
+        icon(Icon::Chevron, dp(28.), solid(self.look.palette.secondary))
     }
 
     /// An on or off switch, as Material's: a check or a cross on its knob.
@@ -524,8 +686,7 @@ impl Settings {
         picked: impl Into<SharedString>,
         opened: f32,
     ) -> Stateful<Div> {
-        self.row(id, None, title, None, (true, opened <= 0.0))
-            .child(self.value(picked))
+        self.row(id, None, title, Some(picked.into()), (true, opened <= 0.0))
             .child(self.turned_chevron(opened))
     }
 

@@ -302,7 +302,7 @@ impl Settings {
         }
         let count = on.len();
         let target = self.drag_target(&on);
-        let mut parts = vec![self.chip_row("Keyboard languages & layouts")];
+        let mut parts = vec![self.first_title("Keyboard languages & layouts")];
         parts.push(
             self.rows_island(rows.into_iter(), |(ix, id, pending), ends| {
                 let name = self.language_name(&id);

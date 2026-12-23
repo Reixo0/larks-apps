@@ -893,7 +893,7 @@ impl Settings {
         let mut parts = Vec::new();
 
         // --- Controllers ---
-        parts.push(self.chip_row("Controllers"));
+        parts.push(self.first_title("Controllers"));
         let vds_summary: SharedString = if state.emulator_enabled {
             let count = state
                 .controllers
@@ -915,8 +915,7 @@ impl Settings {
                 "Virtual DualSense",
                 Some(vds_summary),
                 (true, false),
-            )
-            .child(self.chevron());
+            );
 
         let remap_summary: SharedString = match state.remaps.len() {
             0 => "None".into(),
@@ -930,8 +929,7 @@ impl Settings {
                 "Button remapper",
                 Some(remap_summary),
                 (false, false),
-            )
-            .child(self.chevron());
+            );
 
         let trig_disabled = if state.emulator_enabled { 0 } else { 1u32 << 1 };
         let trig_picked = if !state.emulator_enabled && state.trigger_role == 1 {

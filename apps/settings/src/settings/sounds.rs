@@ -193,7 +193,7 @@ impl Settings {
         }
         self.show(
             Dialog::Pick {
-                title: "Play media to".into(),
+                title: "Audio will play on".into(),
                 options: speakers.iter().map(|each| each.name.clone().into()).collect(),
                 picked: speakers
                     .iter()
@@ -213,7 +213,7 @@ impl Settings {
                                     fill(
                                         "Could not change {what}: {why}",
                                         &[
-                                            ("what", &say("Play media to").to_lowercase()),
+                                            ("what", &say("Audio will play on").to_lowercase()),
                                             ("why", &say(said.as_str())),
                                         ],
                                     ),
