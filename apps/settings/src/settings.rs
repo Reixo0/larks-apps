@@ -506,7 +506,8 @@ enum Dialog {
     /// The Wi-Fi hotspot's WPA2 password.
     HotspotPassword,
     /// The hostname of a Private DNS provider.
-    DnsHost,
+    /// The Private DNS modes; the last one has a field under it.
+    Dns { options: Vec<SharedString>, picked: usize },
 }
 
 /// Wi-Fi as Settings knows it.
@@ -708,6 +709,7 @@ pub struct Settings {
     closing: Option<(Dialog, Tween)>,
     /// What has the focus, for the line under a dialog's field.
     focused: Option<FocusHandle>,
+    dns_scroll: gpui::ScrollHandle,
     /// The password dialog's field, and whether it shows what is typed.
     password: Entity<TextInput>,
     revealed: bool,
@@ -954,6 +956,7 @@ impl Settings {
             dialog: None,
             closing: None,
             focused: None,
+            dns_scroll: gpui::ScrollHandle::new(),
             password,
             revealed: false,
             hidden_name,

@@ -129,7 +129,7 @@ impl Settings {
             .flex_col()
             .on_click(|_, _, cx| cx.stop_propagation())
             // A list in the dialog scrolls; the page behind it does not.
-            .on_scroll_wheel(|_, _, cx| cx.stop_propagation());
+            .on_scroll(|_, _, cx| cx.stop_propagation());
         match dialog {
             // Its own place, at the top: `brightness_popup`.
             Dialog::Brightness => island,
@@ -354,13 +354,61 @@ impl Settings {
                     .child(self.dialog_field(&self.text_field, false, cx))
                     .child(self.answers("Save", (8..=63).contains(&len), cx))
             }
-            Dialog::DnsHost => {
-                let typed = !self.text_field.read(cx).text().trim().is_empty();
-                self.form(island)
-                    .child(self.dialog_title("Private DNS provider hostname"))
-                    .child(self.said("Enter hostname of DNS provider", false))
-                    .child(self.dialog_field(&self.text_field, false, cx))
-                    .child(self.answers("Save", typed, cx))
+            Dialog::Dns { options, picked } => {
+                let named = picked + 1 == options.len();
+                if named && self.dns.follow.is_some_and(|until| Instant::now() < until) {
+                    self.dns_scroll.scroll_to_bottom();
+                }
+                let ready = !named || !self.text_field.read(cx).text().trim().is_empty();
+                let rows = options.iter().enumerate().map(|(ix, option)| {
+                    div()
+                        .id(("dns-mode", ix))
+                        .flex_none()
+                        .min_h(dp(OPTION))
+                        .py(dp(4.))
+                        .flex()
+                        .items_center()
+                        .gap(dp(OPTION_GAP))
+                        .px(dp(OPTION_PAD))
+                        .child(self.radio(ix == *picked))
+                        .child(div().flex_1().min_w_0().child(say(option.clone())))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.point_dns(ix, window, cx)
+                        }))
+                });
+                let rows: Vec<_> = rows.collect();
+                let field = named.then(|| {
+                    div()
+                        .flex_none()
+                        .px(dp(PAD))
+                        .pb(dp(4.))
+                        .child(
+                            div()
+                                .text_size(dp(12.))
+                                .text_color(solid(self.look.accent_text))
+                                .child(say("Enter hostname of DNS provider")),
+                        )
+                        .child(self.dialog_field(&self.text_field, false, cx))
+                });
+                island
+                    .child(self.list_title("Select Private DNS Mode"))
+                    .child(
+                        div()
+                            .id("dns-modes")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.dns_scroll)
+                            .children(rows)
+                            .children(field),
+                    )
+                    .child(
+                        self.answers("Save", ready, cx)
+                            .pt(dp(12.))
+                            .px(dp(PAD))
+                            .pb(dp(16.)),
+                    )
             }
             Dialog::Rename => {
                 let named = !self.name_field.read(cx).text().trim().is_empty();
@@ -764,7 +812,7 @@ impl Settings {
             Dialog::Text { item } => self.submit_text(item, window, cx),
             Dialog::HotspotSsid => self.submit_hotspot_ssid(window, cx),
             Dialog::HotspotPassword => self.submit_hotspot_password(window, cx),
-            Dialog::DnsHost => self.submit_dns_host(window, cx),
+            Dialog::Dns { options, picked } => self.submit_dns(picked, options.len(), window, cx),
             Dialog::Color { .. } => self.submit_hex(cx),
             Dialog::Finger { finger } => {
                 let name = self.finger_field.read(cx).text().trim().to_owned();

@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::process::Command;
-use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::{Context, Div, Focusable, SharedString, Window, prelude::*};
 
@@ -51,6 +51,16 @@ impl Mode {
                 .iter()
                 .position(|(_, known)| known == host)
                 .map_or(PROVIDERS.len() + 2, |ix| ix + 1),
+        }
+    }
+
+    /// The mode at that place; none for a hostname nobody typed.
+    fn at(option: usize, options: usize, host: String) -> Option<Self> {
+        match option {
+            0 => Some(Self::Off),
+            ix if ix <= PROVIDERS.len() => Some(Self::Host(PROVIDERS[ix - 1].1.to_owned())),
+            ix if ix + 1 < options => Some(Self::Automatic),
+            _ => (!host.is_empty()).then_some(Self::Host(host)),
         }
     }
 
@@ -132,7 +142,13 @@ pub(super) struct State {
     /// The mode on its way to the helper, which looks the provider up first.
     wanted: Option<Mode>,
     error: Option<SharedString>,
+    /// Until then the hostname's field stays in view, while the keyboard
+    /// comes up and leaves the dialog less room.
+    pub(super) follow: Option<Instant>,
 }
+
+/// Longer than the keyboard takes.
+const FOLLOW: Duration = Duration::from_millis(800);
 
 impl State {
     pub(super) fn new() -> Self {
@@ -140,6 +156,7 @@ impl State {
             kept: Kept::read(),
             wanted: None,
             error: None,
+            follow: None,
         }
     }
 }
@@ -210,43 +227,49 @@ impl Settings {
         options.extend(PROVIDERS.iter().map(|(name, _)| SharedString::from(*name)));
         options.push("Automatic".into());
         options.push("Private DNS provider hostname".into());
-        self.show(
-            Dialog::Pick {
-                title: "Select Private DNS Mode".into(),
-                options,
-                picked,
-                pick: Rc::new(|this, option, window, cx| {
-                    let mode = match option {
-                        0 => Mode::Off,
-                        ix if ix <= PROVIDERS.len() => Mode::Host(PROVIDERS[ix - 1].1.to_owned()),
-                        ix if ix == PROVIDERS.len() + 1 => Mode::Automatic,
-                        _ => return this.ask_dns_host(window, cx),
-                    };
-                    this.set_dns(mode, cx)
-                }),
-            },
-            cx,
-        );
-    }
-
-    fn ask_dns_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current = match self.dns.kept.as_ref().map(|kept| &kept.mode) {
-            Some(Mode::Host(host)) => host.clone(),
+        let host = match &kept.mode {
+            Mode::Host(host) if picked + 1 == options.len() => host.clone(),
             _ => String::new(),
         };
         self.text_field
-            .update(cx, |input, cx| input.set_text(current, cx));
-        self.show(Dialog::DnsHost, cx);
-        window.focus(&self.text_field.focus_handle(cx), cx);
+            .update(cx, |input, cx| input.set_text(host, cx));
+        self.dns_scroll.set_offset(gpui::Point::default());
+        self.show(Dialog::Dns { options, picked }, cx);
     }
 
-    pub(super) fn submit_dns_host(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let host = self.text_field.read(cx).text().trim().to_lowercase();
-        if host.is_empty() {
+    /// Marks a mode in the dialog. A hostname is typed right under its own;
+    /// nothing changes before Save.
+    pub(super) fn point_dns(&mut self, option: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((Dialog::Dns { options, picked }, _)) = &mut self.dialog else {
             return;
+        };
+        let named = option + 1 == options.len();
+        *picked = option;
+        self.dns.follow = None;
+        if named {
+            window.focus(&self.text_field.focus_handle(cx), cx);
+            self.dns.follow = Some(Instant::now() + FOLLOW);
+        } else {
+            window.focus(&self.focus_handle, cx);
         }
+        cx.notify();
+    }
+
+    pub(super) fn submit_dns(
+        &mut self,
+        picked: usize,
+        options: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let host = self.text_field.read(cx).text().trim().to_lowercase();
+        let Some(mode) = Mode::at(picked, options, host) else {
+            return;
+        };
         self.dismiss(window, cx);
-        self.set_dns(Mode::Host(host), cx);
+        if self.dns.kept.as_ref().is_none_or(|kept| kept.mode != mode) {
+            self.set_dns(mode, cx);
+        }
     }
 
     fn set_dns(&mut self, mode: Mode, cx: &mut Context<Self>) {
@@ -291,6 +314,11 @@ mod tests {
             assert_eq!(mode.option(), ix + 1);
             assert_eq!(mode.shown(), *name);
         }
+        for ix in 0..12 {
+            assert_eq!(Mode::at(ix, 13, String::new()).unwrap().option(), ix);
+        }
+        assert_eq!(Mode::at(12, 13, String::new()), None);
+        assert_eq!(Mode::at(12, 13, "a.b".into()), Some(Mode::Host("a.b".into())));
         assert_eq!(Mode::Automatic.option(), 11);
         assert_eq!(Mode::Host("dns.example.com".into()).option(), 12);
     }

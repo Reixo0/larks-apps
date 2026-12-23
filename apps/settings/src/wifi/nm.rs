@@ -123,10 +123,11 @@ impl Nm {
                 saved.extend(saved_network(path, &settings));
             }
         }
-        // The first Wi-Fi interface; a phone has one.
-        let device = objects
-            .iter()
-            .find(|(_, interfaces)| interfaces.contains_key(WIRELESS));
+        // The first Wi-Fi interface; a phone has one, and the hotspot's.
+        let device = objects.iter().find(|(_, interfaces)| {
+            interfaces.contains_key(WIRELESS)
+                && get::<String>(interfaces.get(DEVICE), "Interface").as_deref() != Some("ap0")
+        });
         let mut state = State {
             enabled: get(manager, "WirelessEnabled").unwrap_or(false),
             blocked: !get(manager, "WirelessHardwareEnabled").unwrap_or(true),

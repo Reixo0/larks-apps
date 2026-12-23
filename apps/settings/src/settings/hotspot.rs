@@ -1,9 +1,8 @@
-//! The Hotspot page: shares the phone's connection over Wi-Fi AP mode via
-//! NetworkManager (`ipv4.method=shared`, backed by dnsmasq). Lets the user
-//! toggle the hotspot, set its SSID, security, password, whether it shows and
-//! when it goes off by itself, and lists connected clients.
+//! The Hotspot page: shares the phone's connection over Wi-Fi, which stays
+//! joined. The name, security and password live in a NetworkManager profile;
+//! `nx809j-network` runs the hotspot from it, says who is connected and
+//! switches an empty one off.
 
-use std::collections::HashMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -15,6 +14,7 @@ use gpui::{
 };
 use larks_look_gpui::dp;
 
+use super::dns::ask_helper;
 use super::page::FAINT;
 use super::parts::{ROW_FOOT, ROW_GAP, ROW_HEIGHT, ROW_PAD, RUN_GAP};
 use super::{Dialog, Layer, Screen, Settings};
@@ -22,13 +22,16 @@ use super::{Dialog, Layer, Screen, Settings};
 /// Between two looks at who has joined.
 const FOLLOW: std::time::Duration = std::time::Duration::from_secs(5);
 const CONN_NAME: &str = "Hotspot";
+/// The service `nx809j-network` runs the hotspot in, and who it sees there.
+const UNIT: &str = "nx809j-hotspot";
+const CLIENTS: &str = "/run/nx809j-hotspot/clients.json";
 const DEFAULT_SSID: &str = "RedMagic 11 Pro";
 /// Channel 6 (2437 MHz) is allowed in every regulatory domain, including
 /// ath12k's self-managed world regdomain (channel 13 is disabled, and 5 GHz
 /// channels are marked No-IR).
 const CHANNEL_24: &str = "6";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct HotspotClient {
     mac: String,
     ip: String,
@@ -732,16 +735,14 @@ fn hotspot_exists() -> bool {
 
 /// The profile as it is, `config` for what it does not say.
 fn read_snapshot(mut config: Config) -> Result<Snapshot, String> {
-    let active_out = nmcli(&["-t", "-f", "NAME,STATE", "connection", "show", "--active"])?;
-    let active = active_out.lines().any(|line| {
-        let Some((name, state)) = line.rsplit_once(':') else {
-            return false;
-        };
-        name == CONN_NAME && (state == "activated" || state == "activating")
-    });
+    let active = Command::new("systemctl")
+        .args(["is-active", "--quiet", UNIT])
+        .status()
+        .map_err(|error| error.to_string())?
+        .success();
 
     let read = |property: &str| {
-        nmcli(&["-s", "-g", property, "connection", "show", CONN_NAME])
+        nmcli(&["-s", "-e", "no", "-g", property, "connection", "show", CONN_NAME])
             .ok()
             .map(|value| value.trim().to_owned())
     };
@@ -826,67 +827,53 @@ fn ensure_profile(config: &Config) -> Result<(), String> {
 fn save_config(config: &Config, restart: bool) -> Result<(), String> {
     ensure_profile(config)?;
     if restart {
-        let _ = nmcli(&["connection", "down", CONN_NAME]);
-        nmcli(&["connection", "up", CONN_NAME])?;
+        switch(false)?;
+        switch(true)?;
     }
     Ok(())
 }
 
 fn start_hotspot(config: &Config) -> Result<(), String> {
     ensure_profile(config)?;
-    nmcli(&["connection", "up", CONN_NAME])?;
-    Ok(())
+    switch(true)
 }
 
 fn stop_hotspot() -> Result<(), String> {
-    nmcli(&["connection", "down", CONN_NAME])?;
-    Ok(())
+    switch(false)
+}
+
+fn switch(on: bool) -> Result<(), String> {
+    ask_helper(&["hotspot".into(), if on { "on" } else { "off" }.into()])
 }
 
 fn read_clients() -> Vec<HotspotClient> {
-    let mut leases: HashMap<String, (String, String)> = HashMap::new();
-    if let Ok(text) = fs::read_to_string("/var/lib/NetworkManager/dnsmasq-wlan0.leases") {
-        for line in text.lines() {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 4 {
-                let mac = parts[1].to_ascii_lowercase();
-                let ip = parts[2].to_owned();
-                let name = parts[3].to_owned();
-                leases.insert(mac, (ip, name));
-            }
-        }
-    }
+    fs::read_to_string(CLIENTS).map_or_else(|_| Vec::new(), |text| clients(&text))
+}
 
-    let mut clients = Vec::new();
-    if let Ok(out) = Command::new("iw")
-        .args(["dev", "wlan0", "station", "dump"])
-        .output()
-    {
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        for line in stdout.lines() {
-            let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("Station ") {
-                if let Some(mac) = rest.split_whitespace().next() {
-                    let key = mac.to_ascii_lowercase();
-                    let (ip, name) = leases.remove(&key).unwrap_or_default();
-                    clients.push(HotspotClient { mac: key, ip, name });
-                }
+fn clients(text: &str) -> Vec<HotspotClient> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(text).unwrap_or_default();
+    list.iter()
+        .map(|client| {
+            let said = |key: &str| client[key].as_str().unwrap_or_default().to_owned();
+            HotspotClient {
+                mac: said("mac"),
+                ip: said("ip"),
+                name: said("name"),
             }
-        }
-    }
-
-    // Fallback to lease entries if `iw` returned nothing (e.g. permission)
-    if clients.is_empty() {
-        for (mac, (ip, name)) in leases {
-            clients.push(HotspotClient { mac, ip, name });
-        }
-    }
-    clients
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_broken_client_list_is_empty() {
+        assert!(clients("[{").is_empty());
+        let one = clients(r#"[{"mac":"aa","ip":"10.42.0.9","name":"laptop"}]"#);
+        assert_eq!(one[0].name, "laptop");
+    }
 
     #[test]
     fn security_survives_the_profile() {
