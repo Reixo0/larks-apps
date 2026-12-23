@@ -13,6 +13,7 @@ mod colors;
 mod devices;
 mod dialogs;
 mod fingers;
+mod forms;
 mod gaming;
 mod highlight;
 mod history;
@@ -67,6 +68,10 @@ use crate::wallpaper;
 use crate::wifi;
 
 actions!(settings, [Back]);
+
+/// What Android says over Hotspot and tethering.
+const TETHERING: &str = "Use hotspot and tethering to provide internet to other devices through your \
+    Wi-Fi or mobile data connection. Apps can also create a hotspot to share content with nearby devices.";
 
 /// Items past this many arrive together: further ones are off screen.
 const STAGGERED: usize = 12;
@@ -204,9 +209,11 @@ impl Screen {
             || matches!(self, Screen::SavedNetworks | Screen::Network { .. })
     }
 
-    /// The Display page shows the panel's brightness and refresh rate.
+    /// The Display page shows the panel's brightness and refresh rate, and
+    /// the rate has a page of its own.
     fn shows_panel(&self) -> bool {
-        matches!(self, Screen::Page(page) if matches!(page.content, Content::Display(_)))
+        matches!(self, Screen::Page(page)
+            if matches!(page.content, Content::Display(_)) || page.id == "display.rate")
     }
 
     fn shows_mobile(&self) -> bool {
@@ -667,6 +674,8 @@ pub struct Settings {
     scrolls: HashMap<&'static str, ScrollHandle>,
     /// The section Settings was opened at.
     highlight: Option<highlight::Highlight>,
+    /// The home grid picked but not applied yet: a row and its option.
+    grid: Vec<(&'static str, usize)>,
     dialog: Option<(Dialog, Tween)>,
     /// The password dialog's field, and whether it shows what is typed.
     password: Entity<TextInput>,
@@ -903,6 +912,7 @@ impl Settings {
             top_away: ScrollAway::default(),
             scrolls: HashMap::new(),
             highlight: None,
+            grid: Vec::new(),
             dialog: None,
             password,
             revealed: false,
@@ -1275,7 +1285,9 @@ impl Settings {
                 self.read_files(None, cx)
             }
             Screen::Sounds(kind) => self.read_sounds(kind, cx),
-            Screen::Page(page) if matches!(page.content, Content::Hotspot(_)) => {
+            Screen::Page(page)
+                if page.id == "tethering" || matches!(page.content, Content::Hotspot(_)) =>
+            {
                 self.refresh_hotspot(cx)
             }
             Screen::Page(page) if matches!(page.content, Content::Vpn) => self.refresh_vpn(cx),
@@ -1599,7 +1611,19 @@ impl Settings {
             Screen::Home => self.home(layer, cx),
             Screen::Page(page) => match page.content {
                 Content::Pages(pages) => vec![self.pages(pages, layer, cx)],
-                Content::Settings(sections) => self.page(sections, layer, cx),
+                Content::Settings(sections) => {
+                    let mut parts = self.page(sections, layer, cx);
+                    if page.id == "tethering" {
+                        parts.insert(0, self.intro(TETHERING));
+                    }
+                    if page.id == "connected"
+                        && let Some(name) = self.phone_name()
+                    {
+                        let said = larks_look::words::fill("Visible as '{name}' to other devices", &[("name", &name)]);
+                        parts.push(self.footer(said));
+                    }
+                    self.formed(page.id, parts, layer, cx)
+                }
                 Content::Wifi => self.wifi_page(layer, cx),
                 Content::Mobile => self.mobile_page(layer, cx),
                 Content::Bluetooth => self.bluetooth_page(layer, cx),

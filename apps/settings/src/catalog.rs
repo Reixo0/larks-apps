@@ -201,6 +201,10 @@ impl Item {
     }
 }
 
+/// EvolutionX can also put these on the home wallpaper; Larks's are the lock
+/// screen's.
+const WALLPAPER_EFFECTS: &[&str] = &["Disabled", "Lock wallpaper"];
+
 /// A row Android has and this phone does not yet: faint and still, with
 /// what it says there under it.
 const fn soon(key: &'static str, title: &'static str) -> Item {
@@ -869,7 +873,7 @@ id: "tethering",
 title: "Hotspot and tethering",
 icon: Icon::Tethering,
 summary: "Off",
-content: Content::Settings(&[lead(&[link("tethering.wifi", "Wi-Fi hotspot", "hotspot").detail("Share the phone’s internet connection over Wi-Fi"),
+content: Content::Settings(&[lead(&[link("tethering.wifi", "Wi-Fi hotspot", "hotspot"),
 soon_switch("tethering.usb", "USB tethering", false).detail("Share phone’s internet connection via USB"),
 soon_switch("tethering.bluetooth", "Bluetooth tethering", false).detail("Share phone’s internet connection via Bluetooth"),
 soon_switch("tethering.ethernet", "Ethernet tethering", false).detail("Share phone’s internet connection via Ethernet"),
@@ -911,7 +915,7 @@ title: "Connected devices",
 icon: Icon::MainDevices,
 summary: "Bluetooth, pairing",
 content: Content::Settings(&[section("Other devices", &[soon("connected.usb", "USB").icon(Icon::Usb).detail("Charging this device")]),
-lead(&[link("connected.pair", "Pair new device", "bluetooth").detail("Bluetooth").icon(Icon::ModeAdd),
+lead(&[link("connected.pair", "Pair new device", "bluetooth").icon(Icon::ModeAdd),
 soon("connected.timeout", "Bluetooth timeout").detail("Do not automatically turn off Bluetooth")]),
 section("Saved devices", &[link("connected.saved", "See all", "bluetooth").icon(Icon::Chevron)]),
 lead(&[link("connected.preferences", "Connection preferences", "connected.preferences").detail("Bluetooth, NFC, printing")])]),
@@ -1031,7 +1035,8 @@ Kind::Slider(0.0),
 .from(Source::Volume(Role::Notification)).icon(Icon::VolumeNotification),
 item("sound.alarm", "Alarm volume", Kind::Slider(0.0))
 .from(Source::Volume(Role::Alarm)).icon(Icon::VolumeAlarm),
-item("sound.vibration", "Vibration and haptics", Kind::Opens).detail("Control vibration levels for calls, notifications and alarms"),
+]),
+lead(&[item("sound.vibration", "Vibration and haptics", Kind::Opens).detail("Control vibration levels for calls, notifications and alarms"),
 item(
 "sound.pattern",
 "Ringtone vibration pattern",
@@ -1089,12 +1094,7 @@ section("System sounds and vibrations", &[item("sound.dialtones", "Dial pad tone
 .larks("sound.dialTones"),
 item("sound.lock", "Screen locking sound", Kind::Toggle(true))
 .larks("sound.lockSounds"),
-item(
-"sound.charging",
-"Charging sounds",
-Kind::Toggle(true),
-)
-.larks("sound.chargingSounds"),
+item("sound.charging", "Charging sounds", Kind::Opens),
 soon_switch("sound.tap", "Tap and click sounds", false),
 item("sound.screenshot", "Screenshot sound", Kind::Toggle(true))
 .larks("sound.screenshotSound")])]),
@@ -1134,7 +1134,7 @@ soon("display.width", "Smallest width")]),
 section("Color", &[soon("display.livedisplay", "LiveDisplay").detail("Optimize your screen based on time of day and ambient conditions to improve readability and reduce eyestrain"),
 item("display.nightlight", "Night Light", Kind::Opens)
 .from(Source::Own),
-item("display.contrast", "Color contrast", Kind::Choice(CONTRASTS, 0)).from(Source::Own)]),
+item("display.contrast", "Color contrast", Kind::Opens).from(Source::Own)]),
 section("Other display controls", &[item("display.rotation", "Rotation settings", Kind::Opens).from(Source::Own),
 item("display.rate", "Screen refresh rate", Kind::Opens).from(Source::Own),
 soon("display.cutout", "Display cutout").detail("Device default"),
@@ -1156,13 +1156,13 @@ content: Content::Settings(&[lead(&[item("style.wallpaper", "Wallpaper", Kind::O
 .from(Source::Own).icon(Icon::Photos)]),
 section("Lock screen", &[item("style.clock", "Clock size", Kind::Slider(0.5))
 .from(Source::Range("lockScreen.clockScale", 0.65, 1.4)),
-link("style.shortcuts", "Shortcuts", "lockdisplay").detail("Left and right shortcut"),
+link("style.shortcuts", "Shortcuts", "lockdisplay.shortcuts").detail("Left and right shortcut"),
 link("style.notifications", "Notifications", "notifications.lockscreen").detail("On the lock screen"),
 link("style.more", "More lock screen settings", "lockdisplay")]),
 section("Home screen", &[soon("style.pack", "Theme pack").detail("No theme"),
 item("style.accent", "Colors", Kind::Opens)
 .from(Source::Own),
-item("style.contrast", "Color contrast", Kind::Choice(CONTRASTS, 0)).from(Source::Own),
+link("style.contrast", "Color contrast", "display.contrast"),
 soon("style.icons", "Icons").detail("Default"),
 link("style.grid", "App grid", "homescreen.grid")])]),
 },
@@ -1311,9 +1311,7 @@ summary: "Grid, style, search, hidden apps",
 content: Content::Settings(&[section("Layout", &[soon("appdrawer.folders", "App drawer folders")]),
 section("General", &[item("appdrawer.hidden", "Hidden apps", Kind::Opens).from(Source::Own),
 item("appdrawer.searchbar", "Search bar settings", Kind::Opens),
-item("appdrawer.suggestions", "Suggestions", Kind::Toggle(true))
-.detail("A row at the top of the drawer")
-.larks("home.drawer.suggestions")]),
+item("appdrawer.suggestions", "Suggestions", Kind::Opens)]),
 section("Style", &[soon("appdrawer.color", "Background color").detail("System"),
 item("appdrawer.opacity", "Background opacity", Kind::Slider(0.5000))
 .from(Source::Range("home.drawer.opacity", 0.0, 1.0)),
@@ -1495,7 +1493,7 @@ item("accessibility.motion", "Color and motion", Kind::Opens).icon(Icon::AccessM
 soon("accessibility.magnification", "Magnification").icon(Icon::AccessMagnify).detail("Off")]),
 section("Interaction controls", &[soon("accessibility.menu", "Accessibility Menu").icon(Icon::AccessMenu).detail("Off"),
 soon("accessibility.timing", "Timing controls").icon(Icon::AccessTiming).detail("Touch and hold delay, time to take action"),
-link("accessibility.system", "System controls", "navigation").icon(Icon::AccessControls).detail("Navigation mode, back gesture"),
+item("accessibility.system", "System controls", Kind::Opens).icon(Icon::AccessControls).detail("Navigation mode, one-handed mode, auto-rotate"),
 soon("accessibility.voice", "Voice Access").icon(Icon::AccessVoice).detail("Off"),
 soon("accessibility.switch", "Switch Access").icon(Icon::AccessSwitch).detail("Off"),
 link("accessibility.vibration", "Vibration and haptics", "sound.vibration").icon(Icon::AccessVibration).detail("Control vibration levels for calls, notifications and alarms")]),
@@ -1624,13 +1622,153 @@ const SCHEDULES: &[&str] = &[
     "Turns on from sunset to sunrise",
 ];
 /// Android's contrasts, and Material's levels for them.
-const CONTRASTS: &[&str] = &["Default", "Medium", "High"];
+pub const CONTRASTS: &[&str] = &["Default", "Medium", "High"];
 pub const CONTRAST_LEVELS: [f64; 3] = [0.0, 0.5, 1.0];
 const SCHEDULE_WORDS: &[&str] = &["none", "custom", "sun"];
 
 /// Pages not listed on their own, each opened by the row in its parent
 /// whose key is its id: (the parent's id, the page).
 static SUB_PAGES: &[(&str, Page)] = &[
+(
+"appdrawer",
+Page {
+id: "appdrawer.suggestions",
+title: "Suggestions",
+icon: Icon::MainApps,
+summary: "Apps you may want next",
+content: Content::Settings(&[lead(&[item("appdrawer.suggestions.on", "Show suggestion features", Kind::Toggle(true)).larks("home.drawer.suggestions")]),
+section("App suggestions", &[soon("appdrawer.suggestions.provider", "Suggestions provider").detail("Larks"),
+soon_switch("appdrawer.suggestions.usage", "Use device usage data", false).detail("Use your device's usage statistics to make suggestions more accurate"),
+soon("appdrawer.suggestions.blocked", "Blocked apps").detail("0 apps")])]),
+},
+),
+(
+"navigation",
+Page {
+id: "navigation.gesture",
+title: "Gesture navigation settings",
+icon: Icon::HandGesture,
+summary: "Back gesture, navigation bar hint",
+content: Content::Settings(&[lead(&[item("navigation.gesture.navbarhint", "Navigation bar hint", Kind::Toggle(true))
+.detail("Show the gesture navigation pill at the bottom of the screen")
+.larks("gestures.navigationBarHint"),
+item("navigation.gesture.predictiveback", "Predictive back animations", Kind::Toggle(true))
+.detail("Preview the home screen behind the app while swiping back")
+.larks("gestures.predictiveBack"),
+item("navigation.gesture.backarrow", "Show back arrow", Kind::Toggle(true))
+.detail("Show an animated arrow when swiping from the screen edge")
+.larks("gestures.backGestureArrow"),
+item("navigation.gesture.backhaptic", "Haptic feedback", Kind::Toggle(true))
+.detail("Vibrate when the back gesture activates")
+.larks("gestures.backGestureHaptic"),
+item(
+"navigation.gesture.backheight",
+"Back gesture height",
+Kind::Choice(&["Full", "Three quarters", "Half", "Bottom"], 0),
+)
+.detail("Screen edge height that triggers the back gesture")
+.from(Source::Numbers("gestures.backGestureHeight", &[0, 1, 2, 3])),
+item(
+"navigation.gesture.leftsensitivity",
+"Left edge sensitivity",
+Kind::Choice(&["Low", "Default", "High"], 1),
+)
+.from(Source::Numbers("gestures.backSensitivityLeft", &[0, 1, 2])),
+item(
+"navigation.gesture.rightsensitivity",
+"Right edge sensitivity",
+Kind::Choice(&["Low", "Default", "High"], 1),
+)
+.from(Source::Numbers("gestures.backSensitivityRight", &[0, 1, 2])),
+soon("navigation.gesture.longswipe", "Edge long swipe action").detail("No action")])]),
+},
+),
+(
+"lockdisplay",
+Page {
+id: "lockdisplay.shortcuts",
+title: "Shortcuts",
+icon: Icon::Lock,
+summary: "Left and right shortcut",
+content: Content::Settings(&[lead(&[item(
+"lockdisplay.shortcuts.left",
+"Left shortcut",
+Kind::Choice(&["None", "Flashlight", "Camera", "Do not disturb", "Mute"], 1),
+)
+.from(Source::Words(
+"lockScreen.leftShortcut",
+&["none", "flashlight", "camera", "dnd", "mute"],
+)),
+item(
+"lockdisplay.shortcuts.right",
+"Right shortcut",
+Kind::Choice(&["None", "Flashlight", "Camera", "Do not disturb", "Mute"], 2),
+)
+.from(Source::Words(
+"lockScreen.rightShortcut",
+&["none", "flashlight", "camera", "dnd", "mute"],
+))])]),
+},
+),
+(
+"display",
+Page {
+id: "display.rate",
+title: "Screen refresh rate",
+icon: Icon::Display,
+summary: "Minimum and peak refresh rate",
+content: Content::Settings(&[lead(&[item("display.rate.minimum", "Minimum refresh rate", Kind::Opens).from(Source::Own),
+item("display.rate.peak", "Peak refresh rate", Kind::Opens).from(Source::Own),
+soon("display.rate.apps", "Per-app refresh rate config").detail("Configure refresh rate individually for each app"),
+item("display.rate.extreme", "Extreme refresh rate", Kind::Toggle(false)).detail("Force highest refresh rate for all apps").larks("display.extremeRefreshRate")])]),
+},
+),
+(
+"display",
+Page {
+id: "display.timeout",
+title: "Screen timeout",
+icon: Icon::Display,
+summary: "When the idle screen turns off",
+content: Content::Settings(&[lead(&[soon_switch("display.timeout.attention", "Screen attention", false).detail("Prevents your screen from turning off if you're looking at it")])]),
+},
+),
+(
+"display",
+Page {
+id: "display.contrast",
+title: "Color contrast",
+icon: Icon::Display,
+summary: "Default, medium or high contrast",
+content: Content::Settings(&[lead(&[item("display.contrast.level", "Color contrast", Kind::Choice(CONTRASTS, 0)).from(Source::Own)]),
+lead(&[soon_switch("display.contrast.outline", "Outline text", false).detail("Add a black or white background around text to increase the contrast")])]),
+},
+),
+(
+"sound",
+Page {
+id: "sound.charging",
+title: "Charging sounds",
+icon: Icon::MainSound,
+summary: "Sound and vibration when charging starts",
+content: Content::Settings(&[lead(&[item("sound.charging.use", "Enable charging sounds", Kind::Toggle(true)).detail("Play a sound when you connect a power source").larks("sound.chargingSounds"),
+item("sound.charging.vibrate", "Vibrate", Kind::Toggle(true)).larks("sound.chargingVibration").only("sound.charging.use", &[1])]),
+section("Notification sounds", &[soon("sound.charging.wired", "Wired charging").detail("ChargingStarted")])]),
+},
+),
+(
+"accessibility",
+Page {
+id: "accessibility.system",
+title: "System controls",
+icon: Icon::AccessControls,
+summary: "Navigation mode, auto-rotate",
+content: Content::Settings(&[lead(&[link("accessibility.system.navigation", "Navigation mode", "navigation").detail("Gesture navigation"),
+soon("accessibility.system.onehanded", "One-handed mode").detail("Off"),
+soon_switch("accessibility.system.endcall", "Power button ends call", false),
+item("accessibility.system.rotate", "Auto-rotate screen", Kind::Toggle(true)).from(Source::Own)])]),
+},
+),
 (
 "themes",
 Page {
@@ -1722,17 +1860,13 @@ Page {
                     "Use adaptive brightness",
                     Kind::Toggle(false),
                 )
-                .detail(
-                    "Your screen brightness adjusts to the light around you. \
-                     Move the slider to help it learn what you prefer.",
-                )
                 .larks("display.adaptiveBrightness"),
                 item(
                     "display.adaptive.oneshot",
                     "One shot auto-brightness",
                     Kind::Toggle(false),
                 )
-                .detail("Only adjust at the moment the screen turns on")
+                .detail("Brightness adjustment will only occur at the moment the screen is turned on")
                 .larks("display.adaptiveOneShot")
                 .only("display.adaptive.use", &[1]),
             ])]),
@@ -1745,32 +1879,20 @@ Page {
             title: "Dark theme",
             icon: Icon::Moon,
             summary: "Dark background, schedule",
-            content: Content::Settings(&[
-                lead(&[item(
-                    "display.dark.use",
-                    "Use dark theme",
-                    Kind::Toggle(true),
-                )
-                .detail(
-                    "A black background helps keep your battery alive longer. \
-                     Schedules wait to switch until your screen is off.",
-                )
-                .from(Source::Own)]),
-                section(
-                    "Timing",
-                    &[
-                        item("display.dark.schedule", "Schedule", Kind::Choice(SCHEDULES, 0))
+            content: Content::Settings(&[lead(&[item("display.dark.use", "Use Dark theme", Kind::Toggle(true))
+.detail("Use a dark background to reduce battery usage and make your screen more comfortable to view. Your theme will change if you have a schedule, when the screen is off.")
+.from(Source::Own)]),
+section("Options", &[item("display.dark.standard", "Standard", Kind::Toggle(true)).from(Source::Own).detail("Turns on Dark theme for your device and apps that support Dark theme"),
+soon_switch("display.dark.expanded", "Expanded", false).detail("Automatically applies Dark theme to most apps that don't support it, helping to improve accessibility."),
+soon_switch("display.dark.black", "Pure black", false).detail("Pure black background for dark theme")]),
+section("Timing", &[item("display.dark.schedule", "Schedule", Kind::Choice(SCHEDULES, 0))
                             .from(Source::Words("display.darkSchedule", SCHEDULE_WORDS)),
                         item("display.dark.start", "Start time", Kind::Opens)
                             .from(Source::Own)
                             .only("display.dark.schedule", &[1]),
                         item("display.dark.end", "End time", Kind::Opens)
                             .from(Source::Own)
-                            .only("display.dark.schedule", &[1]),
-soon_switch("display.dark.black", "Pure black", false).detail("Pure black background for dark theme"),
-                    ],
-                ),
-            ]),
+                            .only("display.dark.schedule", &[1]),])]),
         },
 ),
 (
@@ -1780,26 +1902,10 @@ Page {
             title: "Night Light",
             icon: Icon::Moon,
             summary: "Warmer colors at night",
-            content: Content::Settings(&[
-                lead(&[
-                    item(
-                        "display.nightlight.use",
-                        "Use Night Light",
-                        Kind::Toggle(false),
-                    )
-                    .detail(
-                        "Tints your screen amber. This makes it easier to look at your \
-                         screen in dim light, and may help you fall asleep.",
-                    )
-                    .larks("display.nightLight"),
-                    item("display.nightlight.intensity", "Intensity", Kind::Slider(0.829))
-                        .from(Source::Range("display.nightLightIntensity", 0.0, 1.0))
-                        .only("display.nightlight.use", &[1]),
-                ]),
-                section(
-                    "Timing",
-                    &[
-                        item(
+            content: Content::Settings(&[lead(&[item("display.nightlight.use", "Use Night Light", Kind::Toggle(false))
+.detail("Night Light tints your screen amber. This makes it easier to look at your screen or read in dim light, and may help you fall asleep more easily.")
+.larks("display.nightLight"),
+item(
                             "display.nightlight.schedule",
                             "Schedule",
                             Kind::Choice(SCHEDULES, 0),
@@ -1811,9 +1917,9 @@ Page {
                         item("display.nightlight.end", "End time", Kind::Opens)
                             .from(Source::Own)
                             .only("display.nightlight.schedule", &[1]),
-                    ],
-                ),
-            ]),
+item("display.nightlight.intensity", "Intensity", Kind::Slider(0.829))
+.from(Source::Range("display.nightLightIntensity", 0.0, 1.0))
+.only("display.nightlight.use", &[1])])]),
         },
 ),
 (
@@ -1906,7 +2012,7 @@ soon_switch("sound.vibration.ramp", "Vibrate first, then ring gradually", false)
                     ],
                 ),
                 section(
-                    "Notifications",
+                    "Notifications and alarms",
                     &[item(
                         "sound.vibration.notifications",
                         "Notification vibration",
@@ -1933,7 +2039,7 @@ soon_switch("sound.vibration.media", "Media vibration", false),
                     ],
                 ),
                 section(
-                    "During calls",
+                    "In-call vibration options",
                     &[
                         item(
                             "sound.vibration.connect",
@@ -2890,11 +2996,15 @@ id: "themes.wallpaper",
 title: "Wallpaper",
 icon: Icon::Photos,
 summary: "Wallpaper styles and effects",
-content: Content::Settings(&[lead(&[item("themes.wallpaper.blur", "Blur effect", Kind::Slider(0.0)).detail("On the lock screen")
-.from(Source::Range("lockScreen.blurRadius", 0.0, 32.0)),
-item("themes.wallpaper.dim", "Dim effect", Kind::Slider(0.0)).detail("On the lock screen")
-.from(Source::Range("lockScreen.dimAmount", 0.0, 0.85))]),
-section("Visual effects", &[soon("themes.wallpaper.effect", "Effect type").detail("None")])]),
+content: Content::Settings(&[section("Blur effect", &[item("themes.wallpaper.blureffect", "Blur effect", Kind::Choice(WALLPAPER_EFFECTS, 0)).from(Source::Own),
+item("themes.wallpaper.blur", "Blur strength", Kind::Slider(0.0))
+.from(Source::Range("lockScreen.blurRadius", 0.0, 32.0))
+.only("themes.wallpaper.blureffect", &[1])]),
+section("Visual effects", &[soon("themes.wallpaper.effect", "Effect type").detail("None")]),
+section("Dim effect", &[item("themes.wallpaper.dimeffect", "Dim effect", Kind::Choice(WALLPAPER_EFFECTS, 0)).from(Source::Own),
+item("themes.wallpaper.dim", "Dim strength", Kind::Slider(0.0))
+.from(Source::Range("lockScreen.dimAmount", 0.0, 0.85))
+.only("themes.wallpaper.dimeffect", &[1])])]),
 },
 ),
 (
@@ -3007,17 +3117,8 @@ id: "notifications.lockscreen",
 title: "Notifications on lock screen",
 icon: Icon::Lock,
 summary: "What the lock screen shows",
-content: Content::Settings(&[lead(&[item(
-"notifications.lockscreen.show",
-"Show on lock screen",
-Kind::Choice(&["Show all", "Show none"], 0),
-)
-.from(Source::Words(
-"notifications.lockPreview",
-&["full", "hidden"],
-)),
-soon("notifications.lockscreen.layout", "Layout").detail("Full list"),
-soon_switch("notifications.lockscreen.viewed", "Show viewed notification icons", false),
+content: Content::Settings(&[lead(&[item("notifications.lockscreen.use", "Show on lock screen", Kind::Toggle(true)).from(Source::Own)]),
+section("What to show on lock screen", &[soon_switch("notifications.lockscreen.viewed", "Show viewed notification icons", false),
 soon_switch("notifications.lockscreen.silent", "Show silent notifications", true),
 soon_switch("notifications.lockscreen.sensitive", "Show sensitive content", true)])]),
 },
@@ -3033,24 +3134,7 @@ content: Content::Settings(&[section("What to show", &[link("lockdisplay.notific
 soon("lockdisplay.widgets", "Widgets on lock screen").detail("Off"),
 soon("lockdisplay.text", "Add text on lock screen").detail("None"),
 soon_switch("lockdisplay.controls", "Use device controls", false).detail("Without unlocking your phone"),
-item(
-"lockdisplay.left",
-"Left shortcut",
-Kind::Choice(&["None", "Flashlight", "Camera", "Do not disturb", "Mute"], 1),
-)
-.from(Source::Words(
-"lockScreen.leftShortcut",
-&["none", "flashlight", "camera", "dnd", "mute"],
-)),
-item(
-"lockdisplay.right",
-"Right shortcut",
-Kind::Choice(&["None", "Flashlight", "Camera", "Do not disturb", "Mute"], 2),
-)
-.from(Source::Words(
-"lockScreen.rightShortcut",
-&["none", "flashlight", "camera", "dnd", "mute"],
-)),
+item("lockdisplay.shortcuts", "Shortcuts", Kind::Opens).from(Source::Own),
 soon_switch("lockdisplay.dynamicclock", "Dynamic clock", false).detail("Clock size changes according to lock screen content")]),
 section("When to show", &[soon_switch("lockdisplay.charging", "Always show when charging", false).detail("Display info when device is charging"),
 soon("lockdisplay.schedule", "Always on display schedule").detail("Disabled"),
@@ -3068,8 +3152,8 @@ id: "display.aod",
 title: "Always-on display",
 icon: Icon::Lock,
 summary: "Shows the time, date and more when the screen is off",
-content: Content::Settings(&[lead(&[item("display.aod.use", "Always-on display", Kind::Toggle(false)).detail("Shows the time, date and more when the screen is off").larks("lockScreen.alwaysOnDisplay")]),
-section("Wallpaper options", &[item("display.aod.wallpaper", "Show lock screen wallpaper", Kind::Toggle(false)).detail("Lock screen wallpaper is visible with always-on display").larks("lockScreen.ambientWallpaper").only("display.aod.use", &[1])])]),
+content: Content::Settings(&[lead(&[item("display.aod.on", "Always-on display", Kind::Toggle(false)).detail("Increased battery usage").larks("lockScreen.alwaysOnDisplay")]),
+section("Wallpaper options", &[item("display.aod.wallpaper", "Show lock screen wallpaper", Kind::Toggle(false)).detail("Lock screen wallpaper is visible with always-on display").larks("lockScreen.ambientWallpaper").only("display.aod.on", &[1])])]),
 },
 ),
 (
@@ -3095,14 +3179,14 @@ title: "Allow window-level blurs",
 icon: Icon::Display,
 summary: "Blur behind panels",
 content: Content::Settings(&[lead(&[item(
-"display.blurs.use",
+"display.blurs.allow",
 "Allow window-level blurs",
 Kind::Toggle(true),
 )
 .larks("home.windowBlurs"),
 item("display.blurs.strength", "Blur Strength", Kind::Slider(1.0))
 .from(Source::Range("home.blurStrength", 0.0, 1.0))
-.only("display.blurs.use", &[1])])]),
+.only("display.blurs.allow", &[1])])]),
 },
 ),
 (
@@ -3112,39 +3196,9 @@ id: "navigation",
 title: "Navigation mode",
 icon: Icon::HandGesture,
 summary: "Gesture navigation",
-content: Content::Settings(&[section("Gesture navigation", &[item("navigation.navbarhint", "Navigation bar hint", Kind::Toggle(true))
-.detail("Show the gesture navigation pill at the bottom of the screen")
-.larks("gestures.navigationBarHint"),
-item("navigation.predictiveback", "Predictive back animations", Kind::Toggle(true))
-.detail("Preview the home screen behind the app while swiping back")
-.larks("gestures.predictiveBack"),
-item("navigation.backarrow", "Show back arrow", Kind::Toggle(true))
-.detail("Show an animated arrow when swiping from the screen edge")
-.larks("gestures.backGestureArrow"),
-item("navigation.backhaptic", "Haptic feedback", Kind::Toggle(true))
-.detail("Vibrate when the back gesture activates")
-.larks("gestures.backGestureHaptic"),
-item(
-"navigation.backheight",
-"Back gesture height",
-Kind::Choice(&["Full", "Three quarters", "Half", "Bottom"], 0),
-)
-.detail("Screen edge height that triggers the back gesture")
-.from(Source::Numbers("gestures.backGestureHeight", &[0, 1, 2, 3])),
-item(
-"navigation.leftsensitivity",
-"Left edge sensitivity",
-Kind::Choice(&["Low", "Default", "High"], 1),
-)
-.from(Source::Numbers("gestures.backSensitivityLeft", &[0, 1, 2])),
-item(
-"navigation.rightsensitivity",
-"Right edge sensitivity",
-Kind::Choice(&["Low", "Default", "High"], 1),
-)
-.from(Source::Numbers("gestures.backSensitivityRight", &[0, 1, 2])),
-soon("navigation.longswipe", "Edge long swipe action").detail("No action")]),
-lead(&[soon("navigation.buttons", "3-button navigation").detail("Go back, home and switch apps with buttons at the bottom of your screen")])]),
+content: Content::Settings(&[lead(&[item("navigation.gesture", "Gesture navigation", Kind::Toggle(true)).from(Source::Own)
+.detail("To go home, swipe up from the bottom of the screen. To switch apps, swipe up from the bottom, hold, then release. To go back, swipe from either the left or right edge."),
+soon_switch("navigation.buttons", "3-button navigation", false).detail("Go back, home and switch apps with buttons at the bottom of your screen.")])]),
 },
 ),
 (
@@ -3188,18 +3242,18 @@ id: "language",
 title: "Language and region",
 icon: Icon::Translate,
 summary: "System languages, regional preferences",
-content: Content::Settings(&[lead(&[item(
+content: Content::Settings(&[section("Preferred languages", &[item(
 "language.system",
 "System languages",
 Kind::Choice(&["English", "简体中文"], 0),
 )
-.from(Source::Own).icon(Icon::Language),
-soon("language.apps", "App languages").detail("Set the language for each app")]),
+.from(Source::Own)]),
+section("More language settings", &[soon("language.apps", "App languages").detail("Choose the language for each app"),
+soon("language.speech", "Speech").detail("Control speech recognition and output")]),
 section("Regional preferences", &[soon("language.region", "Region").detail("Use default"),
 soon("language.temperature", "Temperature").detail("Use default"),
 soon("language.measurement", "Measurement system").detail("Use default"),
-soon("language.firstday", "First day of week").detail("Use default")]),
-section("Speech", &[soon("language.speech", "Speech").detail("Control speech recognition and output")])]),
+soon("language.firstday", "First day of week").detail("Use default")])]),
 },
 ),
 (
@@ -3373,7 +3427,7 @@ summary: "Dark theme, color correction, remove animations",
 content: Content::Settings(&[lead(&[soon("accessibility.motion.correction", "Color correction").detail("Off"),
 soon("accessibility.motion.inversion", "Color inversion").detail("Off"),
 link("accessibility.motion.dark", "Dark theme", "display.dark"),
-link("accessibility.motion.blur", "Reduce blur effects", "display.blurs").detail("Make backgrounds and panels easier to see"),
+item("accessibility.motion.blur", "Reduce blur effects", Kind::Toggle(false)).from(Source::Own).detail("Make backgrounds and panels easier to see"),
 soon_switch("accessibility.motion.animations", "Remove animations", false).detail("Reduce movement on the screen"),
 item("accessibility.motion.cursor", "Text cursor blinking", Kind::Slider(0.5)).fixed().detail("Adjust the text cursor's blinking speed or turn off blinking")])]),
 },
@@ -3534,8 +3588,29 @@ pub fn slider_look(key: &str) -> SliderLook {
     }
 }
 
+/// The counts to pick from, when Lawnchair has a slider for them in place of
+/// a dialog.
+pub fn counts(item: &Item) -> Option<&'static [&'static str]> {
+    let (Kind::Choice(options, _) | Kind::Segmented(options, _)) = item.kind else {
+        return None;
+    };
+    [
+        "dock.icons",
+        "folders.columns",
+        "folders.rows",
+        "appdrawer.columns",
+        "homescreen.grid.columns",
+        "homescreen.grid.rows",
+    ]
+    .contains(&item.key)
+    .then_some(options)
+}
+
 /// How much of a slider one step is.
 pub fn level_step(key: &str) -> f32 {
+    if let Some(options) = find(key).and_then(counts) {
+        return 1.0 / (options.len() - 1) as f32;
+    }
     whole_steps(key).map_or(0.01, |(low, high, step, _)| step / (high - low))
 }
 
@@ -3557,6 +3632,18 @@ pub fn main_switch(section: &'static Section) -> Option<&'static Item> {
     (section.title.is_none() && main && matches!(item.kind, Kind::Toggle(_))).then_some(item)
 }
 
+/// Whether a toggle is one of a few to pick from, drawn with a radio mark
+/// (Android's SelectorWithWidgetPreference).
+pub fn is_radio(key: &str) -> bool {
+    [
+        "navigation.gesture",
+        "navigation.buttons",
+        "display.dark.standard",
+        "display.dark.expanded",
+    ]
+    .contains(&key)
+}
+
 /// The main switch of the page `item` opens, when Android has it on the row
 /// too.
 pub fn linked_switch(item: &Item) -> Option<&'static Item> {
@@ -3566,12 +3653,20 @@ pub fn linked_switch(item: &Item) -> Option<&'static Item> {
         "display.rotation",
         "display.blurs",
         "appdrawer.searchbar",
+        "sound.charging",
+        "notifications.lockscreen",
+        "appdrawer.suggestions",
     ]
     .contains(&item.key)
     {
         return None;
     }
-    let (Content::Settings(sections) | Content::History(sections)) = sub_page(item.key)?.content
+    let opened = match item.source {
+        // Android has this one's switch on its row.
+        Source::Page(id) if item.key == "accessibility.motion.dark" => page(id),
+        _ => sub_page(item.key),
+    };
+    let (Content::Settings(sections) | Content::History(sections)) = opened?.content
     else {
         return None;
     };

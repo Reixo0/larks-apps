@@ -427,7 +427,7 @@ impl Settings {
                 "airplane",
                 (Icon::AirplaneMode, Lead::of("airplane")),
                 "Airplane mode",
-                tr(if on { "On" } else { "Off" }),
+                "",
                 ends,
             )
             .child(self.toggle(on));

@@ -138,11 +138,15 @@ impl Settings {
 
         if enabled {
             if state.networks.is_empty() {
-                parts.push(self.chip_row(if state.scanning || wifi.joining.is_some() {
-                    "Looking for networks…"
-                } else {
-                    "No networks in range"
-                }));
+                // The page keeps asking for a scan while it is open, and the
+                // manager forgets networks between them.
+                let said = "Looking for networks…";
+                let ends = (true, true);
+                parts.push(self.cards().child(self.faint(
+                    "networks-none",
+                    self.row("networks-none-row", None, said, None, ends),
+                    ends,
+                )));
             } else {
                 parts.push(self.chip_row("Networks"));
                 parts.push(

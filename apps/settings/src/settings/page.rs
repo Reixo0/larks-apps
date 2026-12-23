@@ -16,6 +16,7 @@ use gpui::{
 use super::bound::Standing;
 use super::parts::{ROW_FOOT, ROW_GAP, ROW_HEIGHT, ROW_PAD, RUN_GAP};
 use super::{Layer, OnPick, Settings};
+use crate::larks::Role;
 use crate::catalog::{self, Item, Kind, Section, SliderLook, Source};
 
 /// A setting that cannot be changed is drawn at this opacity.
@@ -387,9 +388,22 @@ impl Settings {
         let detail = self.detail(item);
         let row = self
             .frame(item.key, (first, last));
+        let glyph = match item.source {
+            // The ringer does not ring.
+            Source::Volume(Role::Ringtone | Role::Notification) if self.ringer_off() => {
+                Some(Icon::Vibrate)
+            }
+            _ => item.icon,
+        };
         let line =
-            |title: SharedString, detail: Option<SharedString>| self.line(item.icon, title, detail);
+            |title: SharedString, detail: Option<SharedString>| self.line(glyph, title, detail);
         match item.kind {
+            Kind::Toggle(on) if item.key.starts_with("display.rotation.r") => {
+                row.child(line(item.title.into(), detail).child(self.check(on)))
+            }
+            Kind::Toggle(_) if catalog::is_radio(item.key) => {
+                self.radio_row(item, (first, last), live, cx)
+            }
             Kind::Toggle(_) => {
                 let row =
                     row.child(line(item.title.into(), detail).child(self.toggle(self.on(item))));
@@ -398,7 +412,7 @@ impl Settings {
             Kind::Slider(_) => self
                 .level_row(
                     item.key,
-                    item.icon,
+                    glyph,
                     item.title,
                     detail,
                     self.level(item),
@@ -407,6 +421,25 @@ impl Settings {
                     cx,
                     Rc::new(move |this, level, done, cx| this.slide(item, level, done, cx)),
                 ),
+            Kind::Segmented(..) | Kind::Choice(..) if let Some(options) = catalog::counts(item) => {
+                let last_option = options.len() - 1;
+                let picked = self.count_picked(item);
+                self.slider_row(
+                    item.key,
+                    glyph,
+                    item.title,
+                    detail,
+                    picked.map_or("Not set", |picked| options[picked]).into(),
+                    picked.unwrap_or(0) as f32 / last_option as f32,
+                    live,
+                    (first, last),
+                    cx,
+                    Rc::new(move |this, level, done, cx| {
+                        let option = (level.clamp(0.0, 1.0) * last_option as f32).round() as usize;
+                        this.slide_count(item, option, done, cx)
+                    }),
+                )
+            }
             // As Android's ListPreference: the option under the title, and
             // all of them in a dialog.
             Kind::Segmented(..) | Kind::Choice(..) => {
@@ -417,6 +450,9 @@ impl Settings {
                 let shown = Some(self.shown(item)).filter(|shown| !shown.is_empty());
                 let one_line = shown.is_none();
                 let text = line(item.title.into(), shown);
+                if item.key == "tethering.wifi" {
+                    return self.hotspot_link(item.key, text, (first, last), live, cx);
+                }
                 if let Some(main) = catalog::linked_switch(item) {
                     return self
                         .switch_link(

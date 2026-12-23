@@ -56,6 +56,8 @@ pub struct Battery {
     /// Watt hours it holds when full, now and new.
     pub full: f64,
     pub design: f64,
+    /// Milliamp hours in it now, as the kernel counts them.
+    pub counted: Option<u32>,
     /// What its cells are.
     pub technology: Option<&'static str>,
 }
@@ -154,6 +156,7 @@ fn battery(devices: &[Device]) -> Option<Battery> {
         volts: batteries[0].number("Voltage"),
         full,
         design,
+        counted: counted(),
         technology: match batteries[0].get::<u32>("Technology") {
             Some(1) => Some("Li-ion"),
             Some(2) => Some("Li-poly"),
@@ -161,6 +164,17 @@ fn battery(devices: &[Device]) -> Option<Battery> {
             _ => None,
         },
     })
+}
+
+/// The charge in the first battery that counts it; UPower only has energy.
+fn counted() -> Option<u32> {
+    std::fs::read_dir("/sys/class/power_supply")
+        .ok()?
+        .flatten()
+        .find_map(|supply| std::fs::read_to_string(supply.path().join("charge_counter")).ok())
+        .and_then(|micro| micro.trim().parse::<u32>().ok())
+        .map(|micro| micro / 1000)
+        .filter(|&milli| milli > 0)
 }
 
 async fn read(bus: &Connection) -> zbus::Result<State> {

@@ -5,9 +5,10 @@
 use larks_look::words::{fill, tr};
 use std::time::Duration;
 
-use larks_look_gpui::Icon;
-use gpui::{Context, Div, SharedString};
+use larks_look_gpui::{Icon, dp, say};
+use gpui::{Context, Div, SharedString, div, prelude::*};
 
+use super::phone::GAUGE_PAD;
 use super::{Layer, Settings};
 use crate::battery::{Battery, Charge};
 use crate::catalog::Section;
@@ -49,13 +50,18 @@ impl Settings {
             Ok(read) => read,
             Err(said) => return said,
         };
-        let mut parts = vec![self.gauge(
-            percent(battery.level),
-            doing(battery, plugged),
-            None,
-            battery.level as f32 / 100.0,
-        )];
+        let level = battery.level.round();
+        let mut parts = vec![
+            self.gauge(
+                level.to_string(),
+                "%",
+                battery.counted.map(|milli| format!("{milli} mAh")),
+                level as f32 / 100.0,
+            )
+            .child(div().px(dp(GAUGE_PAD)).child(say(doing(battery, plugged)))),
+        ];
         parts.extend(self.sections(sections, false, layer, cx));
+        parts.push(self.footer("Remaining battery life is approximate and may change based on usage"));
         parts
     }
 

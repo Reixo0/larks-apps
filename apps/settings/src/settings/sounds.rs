@@ -63,7 +63,7 @@ impl Settings {
         self.sounds.levels.is_some() && !(role == Role::Notification && self.ringer_off())
     }
 
-    fn ringer_off(&self) -> bool {
+    pub(super) fn ringer_off(&self) -> bool {
         self.kept("sound.ringerMode")
             .and_then(Value::as_str)
             .is_some_and(|mode| mode != "normal")

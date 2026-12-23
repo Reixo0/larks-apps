@@ -101,7 +101,7 @@ impl Settings {
             ends,
         );
         if matches!(page.content, Content::Unavailable) {
-            row.opacity(0.5)
+            self.faint((page.id, 0usize), row, ends)
         } else if layer.live() {
             self.tappable(row, cx, move |this, window, cx| {
                 this.open(Screen::Page(page), window, cx)

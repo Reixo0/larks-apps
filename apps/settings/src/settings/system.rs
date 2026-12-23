@@ -6,13 +6,14 @@
 use std::time::Duration;
 
 use gpui::{
-    Context, Div, Focusable, ObjectFit, SharedString, Stateful, StyledImage, Window, div, img,
+    Context, Div, Focusable, FontWeight, ObjectFit, SharedString, Stateful, StyledImage, Window, div, img,
     prelude::*,
 };
 use larks_look::words::{self, fill, tr};
-use larks_look_gpui::{Icon, dp};
+use larks_look_gpui::{Icon, dp, say, solid};
 use serde_json::{Value, json};
 
+use super::page::FAINT;
 use super::parts::{ROW_FOOT, ROW_GAP, ROW_HEIGHT, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog::{self, Item, Section};
@@ -102,6 +103,16 @@ impl Settings {
                 self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
             }
             "display.dark.use" => self.larks.prefs().is_none_or(|prefs| prefs.dark),
+            "accessibility.system.rotate" => {
+                self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
+            }
+            "accessibility.motion.blur" => {
+                self.kept("home.windowBlurs") == Some(&serde_json::Value::Bool(false))
+            }
+            "notifications.lockscreen.use" => {
+                self.kept("notifications.lockPreview") != Some(&serde_json::json!("hidden"))
+            }
+            "navigation.gesture" | "display.dark.standard" => true,
             "themes.monet.wallpaper" => {
                 self.kept("appearance.accentSource") != Some(&serde_json::json!("custom"))
             }
@@ -131,7 +142,31 @@ impl Settings {
             }
             // Off holds the screen as it is now: the way it is turned is
             // Larks's to find, so none is given.
-            "display.rotation.use" => {
+            "accessibility.motion.blur" => {
+                let blurs = self.own_on(item);
+                self.change(
+                    item.title,
+                    move |document| {
+                        larks::put(document, "home.windowBlurs", serde_json::json!(blurs))
+                    },
+                    cx,
+                );
+            }
+            "notifications.lockscreen.use" => {
+                let shown = if self.own_on(item) { "hidden" } else { "full" };
+                self.change(
+                    item.title,
+                    move |document| {
+                        larks::put(
+                            document,
+                            "notifications.lockPreview",
+                            serde_json::json!(shown),
+                        )
+                    },
+                    cx,
+                );
+            }
+            "display.rotation.use" | "accessibility.system.rotate" => {
                 let on = !self.own_on(item);
                 self.change(
                     item.title,
@@ -255,12 +290,23 @@ impl Settings {
             // Its switch is on the row.
             "display.adaptive" => Some("".into()),
             "display.timeout" => Some(self.timeout_shown()),
-            "display.rate" => Some(self.rate_shown()),
+            "display.rate" | "display.rate.peak" => Some(self.rate_shown()),
+            "display.rate.minimum" => Some(self.minimum_rate_shown()),
+            "display.contrast" => Some(self.shown(catalog::find("display.contrast.level")?)),
+            "lockdisplay.shortcuts" => Some(
+                format!(
+                    "{}, {}",
+                    larks_look_gpui::say(self.shown(catalog::find("lockdisplay.shortcuts.left")?)),
+                    larks_look_gpui::say(self.shown(catalog::find("lockdisplay.shortcuts.right")?)),
+                )
+                .into(),
+            ),
             "display.rotation" => self.on_shown("display.rotation.use"),
-            "display.blurs" => self.on_shown("display.blurs.use"),
+            "display.blurs" => self.on_shown("display.blurs.allow"),
             "general.accent" => Some(self.colors_summary()),
             "notifications.lockscreen" => {
-                Some(self.shown(catalog::find("notifications.lockscreen.show")?))
+                let shown = self.on(catalog::find("notifications.lockscreen.use")?);
+                Some(if shown { "Show all" } else { "Show none" }.into())
             }
             "homescreen.grid" => Some(
                 format!(
@@ -289,8 +335,8 @@ impl Settings {
     /// Opens the time zones, or asks for the date or the time.
     pub(super) fn own_open(&mut self, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
         match item.key {
-            "display.timeout" => self.choose_screen_off(cx),
-            "display.rate" => self.choose_rate(cx),
+            "display.rate.minimum" => self.choose_minimum_rate(cx),
+            "display.rate.peak" => self.choose_rate(cx),
             "general.accent" => self.open_aside(Screen::Colors, window, cx),
             "time.zone" if self.clock.is_some() => self.open(Screen::Zones, window, cx),
             "time.zone" => self.note(tr("The clock does not answer"), cx),
@@ -504,23 +550,71 @@ impl Settings {
                 home.map(|home| used.saturating_sub(home.all())),
             ),
         ];
-        let waiting = |key: &'static str, glyph, title: &'static str, ends| {
-            self.faint(key, self.row(title, Some(glyph), title, None, ends), ends)
-        };
         let count = kinds.len();
         let rows = kinds.into_iter().enumerate().map(|(ix, (glyph, title, bytes))| {
             let ends = (false, ix + 1 == count);
-            self.card(self.row(title, Some(glyph), title, Some(size(bytes)), ends), ends)
+            let share = bytes.map_or(0.0, |bytes| bytes as f32 / all as f32);
+            self.kind_row(title, glyph, size(bytes), share, ends)
         });
+        // Android's pill to its Files app; ours cannot free space yet.
+        let free = self
+            .row(
+                "storage.free",
+                Some(Icon::StorageBin),
+                "Free up space",
+                Some("Go to the Files app to manage and free up space".into()),
+                (true, true),
+            )
+            .rounded_full()
+            .bg(solid(self.look.container));
         vec![
             self.storage_island(used, all),
+            div().opacity(FAINT).child(free),
             self.cards()
-                .child(waiting("storage.free", Icon::StorageBin, "Free up space", (true, true))),
-            self.cards()
-                .pt(dp(10.))
-                .child(waiting("storage.apps", Icon::Apps, "Apps", (true, false)))
+                .child(self.faint(
+                    "storage.apps",
+                    self.kind_row("Apps", Icon::Apps, "".into(), 0.0, (true, false)),
+                    (true, false),
+                ))
                 .children(rows),
         ]
+    }
+
+    /// A kind of file: its size across from its name, and its share of the
+    /// storage under both.
+    fn kind_row(
+        &self,
+        title: &'static str,
+        glyph: Icon,
+        size: SharedString,
+        share: f32,
+        ends: (bool, bool),
+    ) -> Stateful<Div> {
+        let row = div()
+            .id(title)
+            .flex()
+            .items_center()
+            .gap(dp(ROW_GAP))
+            .px(dp(ROW_PAD))
+            .min_h(dp(ROW_HEIGHT))
+            .child(self.plain_icon(glyph))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(dp(8.))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(say(title)))
+                            .child(self.value(size)),
+                    )
+                    .child(self.bar(share, 4., 2., 4.)),
+            );
+        self.card(row, ends)
     }
 
     /// Storage's line on the home screen.

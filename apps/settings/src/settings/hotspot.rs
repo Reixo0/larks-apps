@@ -10,11 +10,16 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use larks_look_gpui::{Icon, island};
-use gpui::{Context, Div, Focusable, SharedString, Task, Window, prelude::*};
+use larks_look_gpui::dp;
+use gpui::{
+    AsyncApp, Context, Div, Focusable, SharedString, Stateful, Task, WeakEntity, Window, prelude::*,
+};
 
-use super::parts::Fill;
-use super::{Dialog, Layer, Settings};
+use super::parts::RUN_GAP;
+use super::{Dialog, Layer, Screen, Settings};
 
+/// Between two looks at who has joined.
+const FOLLOW: std::time::Duration = std::time::Duration::from_secs(5);
 const CONN_NAME: &str = "Hotspot";
 const DEFAULT_SSID: &str = "RedMagic 11 Pro";
 /// Channel 6 (2437 MHz) is allowed in every regulatory domain, including
@@ -67,15 +72,33 @@ impl State {
 }
 
 impl Settings {
+    /// Reads the hotspot, then again every few seconds while a page about it
+    /// is open and it is on, for who joins.
     pub(super) fn refresh_hotspot(&mut self, cx: &mut Context<Self>) {
-        let fallback_ssid = self.hotspot.ssid.clone();
-        let fallback_pw = self.hotspot.password.clone();
         self.hotspot.task = Some(cx.spawn(async move |this, cx| {
+            Self::follow_hotspot(&this, true, cx).await;
+        }));
+    }
+
+    async fn follow_hotspot(this: &WeakEntity<Self>, opened: bool, cx: &mut AsyncApp) {
+        let mut first = opened;
+        loop {
+            if !first {
+                cx.background_executor().timer(FOLLOW).await;
+            }
+            let Ok(Some((ssid, password))) = this.update(cx, |view, _| {
+                let open = matches!(&view.screen, Screen::Page(page)
+                    if page.id == "hotspot" || page.id == "tethering");
+                (first || (open && view.hotspot.active))
+                    .then(|| (view.hotspot.ssid.clone(), view.hotspot.password.clone()))
+            }) else {
+                return;
+            };
             let result = cx
                 .background_executor()
-                .spawn(async move { read_snapshot(&fallback_ssid, &fallback_pw) })
+                .spawn(async move { read_snapshot(&ssid, &password) })
                 .await;
-            let _ = this.update(cx, |view, cx| {
+            let taken = this.update(cx, |view, cx| {
                 view.hotspot.loaded = true;
                 view.hotspot.busy = false;
                 match result {
@@ -85,13 +108,78 @@ impl Settings {
                         view.hotspot.password = snap.password;
                         view.hotspot.band_5ghz = snap.band_5ghz;
                         view.hotspot.clients = snap.clients;
-                        view.hotspot.error = None;
+                        // What went wrong when it was last changed stays said
+                        // until the page opens again.
+                        if first {
+                            view.hotspot.error = None;
+                        }
                     }
                     Err(err) => view.hotspot.error = Some(err),
                 }
                 cx.notify();
             });
-        }));
+            if taken.is_err() {
+                return;
+            }
+            first = false;
+        }
+    }
+
+    /// Turns the hotspot on or off.
+    fn flip_hotspot(&mut self, cx: &mut Context<Self>) {
+        if self.hotspot.busy || !self.hotspot.loaded {
+            return;
+        }
+        let on = !self.hotspot.active;
+        let ssid = self.hotspot.ssid.clone();
+        let password = self.hotspot.password.clone();
+        let band_5ghz = self.hotspot.band_5ghz;
+        let note = if on { "Hotspot turned on" } else { "Hotspot turned off" };
+        self.hotspot_action(Some(note), cx, move || {
+            if on {
+                start_hotspot(&ssid, &password, band_5ghz)
+            } else {
+                stop_hotspot()
+            }
+        });
+    }
+
+    /// The hotspot's row on Hotspot and tethering: its page, and its switch.
+    pub(super) fn hotspot_link(
+        &self,
+        key: &'static str,
+        text: Div,
+        ends: (bool, bool),
+        live: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.switch_link(
+            key,
+            text,
+            false,
+            self.hotspot.active,
+            ends,
+            live,
+            cx,
+            |this, window, cx| {
+                if let Some(page) = crate::catalog::page("hotspot") {
+                    this.open(Screen::Page(page), window, cx)
+                }
+            },
+            |this, _, cx| this.flip_hotspot(cx),
+        )
+    }
+
+    /// Under the hotspot's name on Hotspot and tethering.
+    pub(super) fn hotspot_sharing(&self) -> SharedString {
+        let hotspot = &self.hotspot;
+        match (&hotspot.error, hotspot.busy, hotspot.active) {
+            (Some(error), ..) => error.clone().into(),
+            (_, true, true) => "Turning off…".into(),
+            (_, true, false) => "Starting hotspot…".into(),
+            (_, _, true) => self.hotspot_summary().unwrap_or_default(),
+            _ => "Not sharing internet or content with other devices".into(),
+        }
     }
 
     fn hotspot_action(
@@ -135,6 +223,7 @@ impl Settings {
                 }
                 cx.notify();
             });
+            Self::follow_hotspot(&this, false, cx).await;
         }));
     }
 
@@ -221,45 +310,17 @@ impl Settings {
             return parts;
         }
 
-        let toggle_detail = if self.hotspot.busy {
-            if self.hotspot.active {
-                "Turning off…"
-            } else {
-                "Starting hotspot…"
-            }
-        } else if self.hotspot.active {
-            "Sharing this phone's mobile connection"
-        } else {
-            "Off"
-        };
-
-        let target_on = !self.hotspot.active;
-        let ssid = self.hotspot.ssid.clone();
-        let password = self.hotspot.password.clone();
-        let band_5ghz = self.hotspot.band_5ghz;
-        let power_row = self.main_switch(
+        // Android's pill says nothing under its title; ours says it is at work.
+        let said = self.hotspot.busy.then(|| {
+            if self.hotspot.active { "Turning off…" } else { "Starting hotspot…" }.into()
+        });
+        let switch = self.main_switch(
             "hotspot-toggle",
             "Use Wi-Fi hotspot",
-            Some(toggle_detail.into()),
+            said,
             self.hotspot.active,
         );
-        let power_row = self.live(power_row, live, cx, move |this, _, cx| {
-            let ssid = ssid.clone();
-            let password = password.clone();
-            let note = if target_on {
-                Some("Hotspot turned on")
-            } else {
-                Some("Hotspot turned off")
-            };
-            this.hotspot_action(note, cx, move || {
-                if target_on {
-                    start_hotspot(&ssid, &password, band_5ghz)
-                } else {
-                    stop_hotspot()
-                }
-            });
-        });
-        parts.push(gpui::div().child(power_row));
+        let switch = self.live(switch, live, cx, |this, _, cx| this.flip_hotspot(cx));
 
         let ssid_row = self
             .row(
@@ -291,20 +352,28 @@ impl Settings {
                 "hotspot-band",
                 None,
                 "Speed and compatibility",
-                Some("2.4 GHz (channel 6) · 5 GHz AP is blocked by Wi-Fi world regdomain".into()),
-                (false, true),
+                Some("2.4 GHz / Compatible with most devices".into()),
+                (false, false),
             );
 
-        parts.push(
-            island(&self.look)
-                .child(ssid_row)
-                .child(self.separator())
-                .child(pw_row)
-                .child(self.separator())
-                .child(band_row),
-        );
-
-        parts.extend(self.sections(sections, false, layer, cx));
+        // Android's order, with what the phone cannot do yet among the rest.
+        let soon = |name: &str, last: bool, cx: &mut Context<Self>| {
+            sections
+                .iter()
+                .flat_map(|section| section.items)
+                .find(|item| item.key == name)
+                .map(|item| self.setting(item, false, last, layer, cx))
+        };
+        let cards = self
+            .cards()
+            .child(ssid_row)
+            .children(soon("hotspot.security", false, cx))
+            .child(pw_row)
+            .children(soon("hotspot.autooff", false, cx))
+            .child(band_row)
+            .children(soon("hotspot.instant", false, cx))
+            .children(soon("hotspot.hidden", true, cx));
+        parts.push(gpui::div().child(switch).child(cards.pt(dp(RUN_GAP))));
 
         if self.hotspot.active {
             parts.push(self.chip_row("Connected devices"));
@@ -341,15 +410,6 @@ impl Settings {
                 }));
             }
         }
-
-        parts.push(self.buttons([self.button(
-            "hotspot-refresh",
-            "Refresh",
-            Fill::Control,
-            live,
-            cx,
-            |this, _, cx| this.refresh_hotspot(cx),
-        )]));
 
         parts
     }

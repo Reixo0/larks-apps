@@ -16,7 +16,8 @@ use crate::larks::{self, Output};
 /// The slider's key while the finger holds it.
 const BRIGHTNESS: &str = "display.brightness";
 /// Seconds the idle screen may stay on; None for always.
-const SCREEN_OFF: [Option<u32>; 7] = [
+const SCREEN_OFF: [Option<u32>; 8] = [
+    Some(15),
     Some(30),
     Some(60),
     Some(2 * 60),
@@ -25,6 +26,9 @@ const SCREEN_OFF: [Option<u32>; 7] = [
     Some(30 * 60),
     None,
 ];
+
+/// The rate an idle screen drops to, in Hz, unless a higher one is asked.
+const LOWEST_RATE: u32 = 60;
 
 impl Settings {
     /// The Display page's islands: the brightness slider leads the first
@@ -150,31 +154,87 @@ impl Settings {
         .detach();
     }
 
-    pub(super) fn choose_screen_off(&mut self, cx: &mut Context<Self>) {
-        let Some(prefs) = self.larks.prefs() else {
-            return;
-        };
+    /// The timeouts to pick from, with the one kept if it is none of them,
+    /// and which is kept.
+    pub(super) fn timeouts(&self) -> Option<(Vec<Option<u32>>, Option<u32>)> {
+        let kept = self.larks.prefs()?.screen_off;
         let mut options = SCREEN_OFF.to_vec();
-        if !options.contains(&prefs.screen_off) {
-            options.push(prefs.screen_off);
+        if !options.contains(&kept) {
+            options.push(kept);
             options.sort_by_key(|seconds| seconds.unwrap_or(u32::MAX));
         }
-        let picked = options
+        Some((options, kept))
+    }
+
+    /// The rate in Hz the idle screen drops to at most.
+    fn minimum_rate(&self) -> u32 {
+        self.kept("display.minimumRefreshRate")
+            .and_then(serde_json::Value::as_u64)
+            .map_or(LOWEST_RATE, |rate| rate as u32)
+    }
+
+    /// The rates to pick a minimum from: the panel's, from the lowest an
+    /// idle screen uses up to the peak. In millihertz, lowest first.
+    fn minimum_rates(&self) -> Vec<u32> {
+        let Some(output) = &self.larks.output else {
+            return Vec::new();
+        };
+        let mut rates: Vec<u32> = output
+            .rates
             .iter()
-            .position(|&seconds| seconds == prefs.screen_off)
-            .unwrap_or(0);
+            .copied()
+            .filter(|&rate| rate + 500 >= LOWEST_RATE * 1000 && rate <= output.rate)
+            .collect();
+        rates.sort_unstable();
+        rates
+    }
+
+    /// The rate the kept minimum comes to on this panel.
+    fn minimum_picked(rates: &[u32], minimum: u32) -> Option<usize> {
+        rates
+            .iter()
+            .position(|&rate| rate + 500 >= minimum * 1000)
+            .or(rates.len().checked_sub(1))
+    }
+
+    pub(super) fn minimum_rate_shown(&self) -> SharedString {
+        let rates = self.minimum_rates();
+        match Self::minimum_picked(&rates, self.minimum_rate()) {
+            Some(ix) => hertz(rates[ix]),
+            None => "Not available".into(),
+        }
+    }
+
+    pub(super) fn choose_minimum_rate(&mut self, cx: &mut Context<Self>) {
+        let rates = self.minimum_rates();
+        let Some(picked) = Self::minimum_picked(&rates, self.minimum_rate()) else {
+            return;
+        };
         self.show(
             Dialog::Pick {
-                title: "Screen timeout".into(),
-                options: options.iter().map(|&seconds| screen_off(seconds)).collect(),
+                title: "Minimum refresh rate".into(),
+                options: rates.iter().map(|&rate| hertz(rate)).collect(),
                 picked,
-                pick: Rc::new(move |this, option, _, cx| this.set_screen_off(options[option], cx)),
+                pick: Rc::new(move |this, option, _, cx| {
+                    let hertz = (rates[option] + 500) / 1000;
+                    this.change(
+                        "Minimum refresh rate",
+                        move |document| {
+                            larks::put(
+                                document,
+                                "display.minimumRefreshRate",
+                                serde_json::json!(hertz),
+                            )
+                        },
+                        cx,
+                    );
+                }),
             },
             cx,
         );
     }
 
-    fn set_screen_off(&mut self, seconds: Option<u32>, cx: &mut Context<Self>) {
+    pub(super) fn set_screen_off(&mut self, seconds: Option<u32>, cx: &mut Context<Self>) {
         self.change(
             "Screen timeout",
             move |document| larks::set_screen_off(document, seconds),
@@ -194,7 +254,7 @@ impl Settings {
         let rates = output.rates.clone();
         self.show(
             Dialog::Pick {
-                title: "Screen refresh rate".into(),
+                title: "Peak refresh rate".into(),
                 options: rates.iter().map(|&rate| hertz(rate)).collect(),
                 picked,
                 pick: Rc::new(move |this, option, _, cx| this.try_rate(&output, rates[option], cx)),
@@ -297,7 +357,7 @@ pub(super) fn hertz(millihertz: u32) -> SharedString {
     format!("{} Hz", (millihertz + 500) / 1000).into()
 }
 
-fn screen_off(seconds: Option<u32>) -> SharedString {
+pub(super) fn screen_off(seconds: Option<u32>) -> SharedString {
     match seconds {
         None => "Never".into(),
         Some(60) => "1 minute".into(),
@@ -305,5 +365,23 @@ fn screen_off(seconds: Option<u32>) -> SharedString {
             fill("{count} minutes", &[("count", &(seconds / 60).to_string())]).into()
         }
         Some(seconds) => fill("{count} seconds", &[("count", &seconds.to_string())]).into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_minimum_rate_is_one_the_panel_has() {
+        let rates = [60_000, 90_000, 120_000, 144_000];
+        let picked = |minimum| Settings::minimum_picked(&rates, minimum);
+        assert_eq!(picked(60), Some(0));
+        assert_eq!(picked(100), Some(2));
+        // More than the peak: the peak.
+        assert_eq!(picked(165), Some(3));
+        assert_eq!(Settings::minimum_picked(&[], 60), None);
+        // Panels say 59.94 for 60.
+        assert_eq!(Settings::minimum_picked(&[59_940, 144_000], 60), Some(0));
     }
 }

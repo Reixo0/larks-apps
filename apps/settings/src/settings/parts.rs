@@ -460,8 +460,22 @@ impl Settings {
                 Lead::Plain => Some(self.plain_icon(glyph)),
                 Lead::Nothing => None,
             })
-            .child(self.text_column(title, Some(detail.into())));
+            .child(self.text_column(title, Some(detail.into()).filter(|said: &SharedString| !said.is_empty())));
         self.card(row, ends)
+    }
+
+    /// What a page says under its rows, after an info mark (FooterPreference).
+    pub(super) fn footer(&self, said: impl Into<SharedString>) -> Div {
+        div()
+            .px(dp(8.))
+            .pt(dp(16.))
+            .flex()
+            .flex_col()
+            .gap(dp(12.))
+            .text_size(dp(14.))
+            .text_color(solid(self.look.palette.secondary))
+            .child(self.plain_icon(Icon::Info))
+            .child(say(said))
     }
 
     /// The opaque colour of `fill`; none for a control, which takes the tint

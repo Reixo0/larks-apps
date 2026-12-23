@@ -4,12 +4,15 @@
 //! here or on the Bluetooth page; everything else is read, not set.
 
 use larks_look::words::{fill, tr};
-use larks_look_gpui::{Icon, control_fill, dp, island, say, solid};
+use larks_look_gpui::{Icon, dp, island, say, solid};
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*};
 
 use super::parts::ROW_PAD;
 use super::{Layer, Settings};
 use crate::about;
+
+/// From the page's side to the reading over a gauge, in dp.
+pub(super) const GAUGE_PAD: f32 = 10.0;
 
 impl Settings {
     /// Reads the phone's facts again, and Larks's version once.
@@ -210,7 +213,14 @@ impl Settings {
     /// What is used of the storage, in words and as a bar.
     pub(super) fn storage_island(&self, used: u64, all: u64) -> Div {
         let filled = (used as f32 / all as f32).clamp(0.0, 1.0);
-        self.gauge(about::bytes(used), "used", Some(fill("{size} total", &[("size", &about::bytes(all))])), filled)
+        let used = about::bytes(used);
+        let (number, unit) = used.split_once(' ').unwrap_or((&used, ""));
+        self.gauge(
+            number.to_owned(),
+            fill("{size} used", &[("size", unit)]),
+            Some(fill("{size} total", &[("size", &about::bytes(all))])),
+            filled,
+        )
     }
 
     /// Android's reading at the top of Storage and Battery: a big number and
@@ -225,34 +235,68 @@ impl Settings {
         div()
             .flex()
             .flex_col()
-            .gap(dp(12.))
-            .px(dp(ROW_PAD))
-            .pt(dp(8.))
-            .pb(dp(16.))
+            .gap(dp(14.))
+            .pb(dp(10.))
             .child(
                 div()
+                    .px(dp(GAUGE_PAD))
                     .flex()
                     .items_baseline()
-                    .gap(dp(8.))
-                    .child(div().text_size(dp(45.)).line_height(dp(52.)).child(big))
-                    .child(div().flex_1().child(say(small)))
-                    .children(end.map(|end| self.value(end))),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .h(dp(16.))
-                    .rounded_full()
-                    .overflow_hidden()
-                    .bg(control_fill(&self.look))
+                    .gap(dp(5.))
                     .child(
                         div()
-                            .h_full()
-                            .w(gpui::relative(filled.clamp(0.0, 1.0)))
-                            .rounded_full()
-                            .bg(solid(self.look.accent)),
-                    ),
+                            .text_size(dp(64.))
+                            .line_height(dp(64.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(big),
+                    )
+                    .child(div().flex_1().child(say(small)))
+                    .children(end.map(|end| div().child(say(end)))),
             )
+            .child(self.bar(filled, 43., 16., 2.))
+    }
+
+    /// Material's progress bar, `height` dp: what is `filled`, a gap, and the
+    /// rest with a dot at its end.
+    pub(super) fn bar(&self, filled: f32, height: f32, round: f32, gap: f32) -> Div {
+        let filled = filled.clamp(0.0, 1.0);
+        let accent = solid(self.look.accent);
+        let (outer, inner) = (dp(round), dp(2_f32.min(round)));
+        let rest = filled < 0.995;
+        div()
+            .w_full()
+            .h(dp(height))
+            .flex()
+            .gap(dp(gap))
+            .when(filled > 0.0, |bar| {
+                bar.child(
+                    div()
+                        .h_full()
+                        .flex_none()
+                        // Never thinner than its own corner.
+                        .min_w(dp(height.min(4.)))
+                        .w(gpui::relative(filled))
+                        .rounded_l(outer)
+                        .rounded_r(if rest { inner } else { outer })
+                        .bg(accent),
+                )
+            })
+            .when(rest, |bar| {
+                bar.child(
+                    div()
+                        .h_full()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .pr(dp((height / 2. - 2.).clamp(0., 5.)))
+                        .rounded_r(outer)
+                        .rounded_l(if filled > 0.0 { inner } else { outer })
+                        .bg(solid(self.look.palette.track))
+                        .child(div().flex_none().size(dp(height.min(4.))).rounded_full().bg(accent)),
+                )
+            })
     }
 
     /// The owner's name for the phone, else Bluetooth's, else the system's.

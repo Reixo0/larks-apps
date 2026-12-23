@@ -55,6 +55,15 @@ mod tests {
     }
 }
 
+/// Where a wallpaper effect's strength is kept, and what it starts at.
+fn wallpaper_effect(key: &str) -> (&'static str, f64) {
+    if key == "themes.wallpaper.blureffect" {
+        ("lockScreen.blurRadius", 16.0)
+    } else {
+        ("lockScreen.dimAmount", 0.4)
+    }
+}
+
 impl Settings {
     /// The value at `path` in Larks's document, when it is there.
     pub(super) fn kept(&self, path: &str) -> Option<&Value> {
@@ -143,7 +152,12 @@ impl Settings {
 
     fn own_picked(&self, item: &Item) -> Option<usize> {
         match item.key {
-            "display.contrast" | "style.contrast" => {
+            "themes.wallpaper.blureffect" | "themes.wallpaper.dimeffect" => {
+                let (path, _) = wallpaper_effect(item.key);
+                let level = self.kept(path).and_then(Value::as_f64).unwrap_or(0.0);
+                Some(usize::from(level > 0.0))
+            }
+            "display.contrast.level" => {
                 let level = self
                     .kept("appearance.paletteContrast")
                     .and_then(Value::as_f64)
@@ -189,6 +203,19 @@ impl Settings {
         }
         if item.key == "sound.output" {
             return self.speaker_shown();
+        }
+        if item.key == "tethering.wifi" {
+            return self.hotspot_sharing();
+        }
+        if item.key == "style.contrast"
+            && let Some(level) = catalog::find("display.contrast.level")
+        {
+            return self.shown(level);
+        }
+        if item.key == "accessibility.motion.dark"
+            && let Some(dark) = catalog::find("display.dark")
+        {
+            return self.shown(dark);
         }
         if matches!(item.source, Source::Page(_) | Source::Fixed)
             || item.key == "themes.monet"
@@ -270,6 +297,65 @@ impl Settings {
             }
             _ => {}
         }
+    }
+
+    /// The count a slider shows: the home grid's waits for Apply.
+    pub(super) fn count_picked(&self, item: &Item) -> Option<usize> {
+        self.grid
+            .iter()
+            .find(|(key, _)| *key == item.key)
+            .map(|&(_, option)| option)
+            .or_else(|| self.picked(item))
+    }
+
+    /// Moves a slider of counts to `option`; `done` when the finger lets go.
+    pub(super) fn slide_count(
+        &mut self,
+        item: &'static Item,
+        option: usize,
+        done: bool,
+        cx: &mut Context<Self>,
+    ) {
+        // A smaller home grid moves icons, so it changes on Apply only.
+        if item.key.starts_with("homescreen.grid.") {
+            self.grid.retain(|(key, _)| *key != item.key);
+            if self.picked(item) != Some(option) {
+                self.grid.push((item.key, option));
+            }
+            return cx.notify();
+        }
+        let Source::Numbers(path, numbers) = item.source else {
+            return;
+        };
+        let number = numbers[option];
+        let edit = move |document: &mut Value| larks::put(document, path, json!(number));
+        if done {
+            self.change(item.title, edit, cx);
+        } else if let Some(document) = self.larks.document.as_mut() {
+            edit(document);
+            cx.notify();
+        }
+    }
+
+    /// Gives the home screen the grid its sliders show.
+    pub(super) fn apply_grid(&mut self, cx: &mut Context<Self>) {
+        let picked = std::mem::take(&mut self.grid);
+        let numbers: Vec<_> = picked
+            .into_iter()
+            .filter_map(|(key, option)| match catalog::find(key)?.source {
+                Source::Numbers(path, numbers) => Some((path, numbers[option])),
+                _ => None,
+            })
+            .collect();
+        self.change(
+            "Home screen grid",
+            move |document| {
+                for &(path, number) in &numbers {
+                    larks::put(document, path, json!(number));
+                }
+            },
+            cx,
+        );
     }
 
     /// Moves a slider to `level` while it is held; `done` keeps it. Larks's
@@ -377,7 +463,19 @@ impl Settings {
                     );
                 }
                 "language.system" => self.set_language(option, cx),
-                "display.contrast" | "style.contrast" => {
+                "themes.wallpaper.blureffect" | "themes.wallpaper.dimeffect" => {
+                    if self.picked(item) == Some(option) {
+                        return;
+                    }
+                    let (path, start) = wallpaper_effect(item.key);
+                    let level = if option == 0 { 0.0 } else { start };
+                    self.change(
+                        item.title,
+                        move |document| larks::put(document, path, json!(level)),
+                        cx,
+                    )
+                }
+                "display.contrast.level" => {
                     let level = catalog::CONTRAST_LEVELS[option];
                     self.change(
                         item.title,
@@ -450,7 +548,10 @@ impl Settings {
                 self.open(Screen::QsHeaderFiles, window, cx)
             }
             Kind::Opens => match catalog::sub_page(item.key) {
-                Some(page) => self.open(Screen::Page(page), window, cx),
+                Some(page) => {
+                    self.grid.clear();
+                    self.open(Screen::Page(page), window, cx)
+                }
                 None => self.own_open(item, window, cx),
             },
             _ => {}
