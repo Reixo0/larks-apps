@@ -11,7 +11,7 @@ use gpui::{
 };
 use larks_look::decelerate;
 use larks_look_gpui::input::TextInput;
-use larks_look_gpui::{Icon, dp, icon, say, solid};
+use larks_look_gpui::{Icon, dp, icon, say, solid, sp, weight};
 
 use super::bound::PinRequest;
 use super::page::FAINT;
@@ -378,7 +378,7 @@ impl Settings {
                         .pb(dp(4.))
                         .child(
                             div()
-                                .text_size(dp(12.))
+                                .text_size(sp(12.))
                                 .text_color(solid(self.look.accent_text))
                                 .child(say("Enter hostname of DNS provider")),
                         )
@@ -477,7 +477,7 @@ impl Settings {
             .min_h(dp(TITLE_LINE))
             .flex()
             .items_center()
-            .text_size(dp(if long { 20. } else { 24. }))
+            .text_size(sp(if long { 20. } else { 24. }))
             .child(div().min_w_0().child(title))
     }
 
@@ -496,7 +496,7 @@ impl Settings {
         };
         div()
             .pt(dp(8.))
-            .text_size(dp(14.))
+            .text_size(sp(14.))
             .text_color(solid(ink))
             .child(say(said))
     }
@@ -520,8 +520,8 @@ impl Settings {
                 .flex()
                 .items_center()
                 .rounded_full()
-                .text_size(dp(14.))
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(sp(14.))
+                .font_weight(weight(FontWeight::MEDIUM))
                 .text_color(solid(self.look.accent_text))
                 .child(say(label));
             let input = input.clone();
@@ -583,8 +583,8 @@ impl Settings {
             .items_center()
             .rounded_full()
             .border(dp(1.))
-            .text_size(dp(14.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(14.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .child(say(label));
         let button = if filled {
             button

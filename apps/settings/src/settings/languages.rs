@@ -16,7 +16,9 @@
 use std::rc::Rc;
 
 use larks_look::mobile::TOUCH;
-use larks_look_gpui::{Icon, color, control_fill, control_radius, dp, icon, island, say, solid};
+use larks_look_gpui::{
+    Icon, color, control_fill, control_radius, dp, icon, island, say, solid, sp, weight,
+};
 use gpui::{Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px};
 use serde_json::{Map, Value, json};
 
@@ -203,7 +205,7 @@ impl Settings {
             .flex()
             .items_center()
             .rounded(control_radius(&self.look))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .child(say(if editing { "REMOVE" } else { "EDIT" }));
         if !ready {
             return button.opacity(0.4);
@@ -371,15 +373,15 @@ impl Settings {
                 .py(dp(14.))
                 .rounded(px(self.look.group_radius()))
                 .text_color(solid(self.look.accent_text))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .child(
                     div()
                         .flex_none()
                         .w(dp(22.))
                         .flex()
                         .justify_center()
-                        .text_size(dp(26.))
-                        .font_weight(FontWeight::NORMAL)
+                        .text_size(sp(26.))
+                        .font_weight(weight(FontWeight::NORMAL))
                         .child("+"),
                 )
                 .child(say("Add keyboard"));
@@ -424,7 +426,7 @@ impl Settings {
                 .justify_center()
                 .rounded(dp(4.))
                 .bg(color(ink, if faint { 0.16 } else { 0.09 }))
-                .text_size(dp(11.))
+                .text_size(sp(11.))
                 .truncate()
                 .child(label)
         };
@@ -480,7 +482,7 @@ impl Settings {
             .rounded_full()
             .bg(solid(self.look.accent))
             .text_color(solid(ink))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .child(icon(Icon::Check, dp(20.), solid(ink)))
             .child(div().flex_1().min_w_0().truncate().child(say(name)))
     }

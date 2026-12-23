@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use larks_look::words::{fill, tr};
-use larks_look_gpui::{Icon, dp, island, solid};
+use larks_look_gpui::{Icon, dp, island, solid, sp, weight};
 use gpui::{
     Context, Div, FontWeight, ObjectFit, SharedString, Stateful, StyledImage, Task, div, img,
     prelude::*,
@@ -698,8 +698,8 @@ impl Settings {
             .child(
                 div()
                     .pt(dp(6.))
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(app.name.clone()),
             )
             .child(

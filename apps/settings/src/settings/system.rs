@@ -10,7 +10,7 @@ use gpui::{
     prelude::*,
 };
 use larks_look::words::{self, fill, tr};
-use larks_look_gpui::{Icon, dp, say, solid};
+use larks_look_gpui::{Icon, dp, say, solid, sp, weight};
 use serde_json::{Value, json};
 
 use super::page::FAINT;
@@ -305,6 +305,7 @@ impl Settings {
                 .into(),
             ),
             "display.rotation" => self.on_shown("display.rotation.use"),
+            "display.saver" => Some(self.saver_summary()),
             "display.blurs" => self.on_shown("display.blurs.allow"),
             "general.accent" => Some(self.colors_summary()),
             "notifications.lockscreen" => {
@@ -627,7 +628,11 @@ impl Settings {
                         div()
                             .flex()
                             .justify_between()
-                            .child(div().font_weight(FontWeight::MEDIUM).child(say(title)))
+                            .child(
+                                div()
+                                    .font_weight(weight(FontWeight::MEDIUM))
+                                    .child(say(title)),
+                            )
                             .child(self.value(size)),
                     )
                     .child(self.bar(share, 4., 2., 4.)),
@@ -713,8 +718,8 @@ impl Settings {
             .child(self.app_picture(&size.app, 56.))
             .child(
                 div()
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(size.app.name.clone()),
             );
         let rows = [
@@ -853,7 +858,7 @@ impl Settings {
     }
 
     /// An app's icon, `size` dp across.
-    fn app_picture(&self, app: &apps::App, size: f32) -> Div {
+    pub(super) fn app_picture(&self, app: &apps::App, size: f32) -> Div {
         let picture = match &app.icon {
             Some(path) => img(path.clone())
                 .size_full()

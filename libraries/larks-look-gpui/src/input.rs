@@ -19,7 +19,7 @@ use gpui::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{color, dp, solid};
+use crate::{sp, color, dp, solid};
 
 actions!(
     text_input,
@@ -980,7 +980,7 @@ impl Render for TextInput {
             .flex_col()
             .flex_1()
             .min_w_0()
-            .max_h(self.size.map_or(dp(LINE), |(_, line)| line) * self.lines as f32)
+            .max_h(self.size.map_or(sp(LINE), |(_, line)| line) * self.lines as f32)
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .key_context("TextInput")
@@ -1006,8 +1006,8 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .line_height(self.size.map_or(dp(LINE), |(_, line)| line))
-            .text_size(self.size.map_or(dp(TEXT), |(text, _)| text))
+            .line_height(self.size.map_or(sp(LINE), |(_, line)| line))
+            .text_size(self.size.map_or(sp(TEXT), |(text, _)| text))
             .child(TextElement { input: cx.entity() })
     }
 }

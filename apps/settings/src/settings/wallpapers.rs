@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use larks_look::words::fill;
-use larks_look_gpui::{Icon, dp, icon, island, say, solid};
+use larks_look_gpui::{Icon, dp, icon, island, say, solid, sp, weight};
 use gpui::{
     AnyElement, Context, Div, Focusable, ObjectFit, SharedString, Stateful, StyledImage, Task,
     Window, div, img, prelude::*, px,
@@ -124,8 +124,8 @@ impl Settings {
             .rounded_full()
             .bg(solid(self.look.accent))
             .text_color(solid(self.look.on_accent))
-            .text_size(dp(15.))
-            .font_weight(gpui::FontWeight::MEDIUM)
+            .text_size(sp(15.))
+            .font_weight(weight(gpui::FontWeight::MEDIUM))
             .child(icon(Icon::Photos, dp(20.), solid(self.look.on_accent)))
             .child(say("Choose a photo"));
         parts.push(div().flex().justify_center().child(self.live(
@@ -741,7 +741,7 @@ impl Settings {
                             .items_center()
                             .justify_center()
                             .bg(larks_look_gpui::color(self.look.palette.canvas, 0.6))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .font_weight(weight(gpui::FontWeight::SEMIBOLD))
                             .child(format!("{:.0}%", share * 100.0))
                     }));
                 if live && !picked && online.downloading.is_none() {

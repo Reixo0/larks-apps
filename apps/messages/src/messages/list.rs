@@ -9,7 +9,7 @@ use std::time::Instant;
 use larks_contacts::dialable;
 use larks_look::mobile::{AVATAR, GROUP_HEIGHT, TOUCH, content_top};
 use larks_look::{CONTROL_FILL, INSET, MIN_RADIUS, floating};
-use larks_look_gpui::{
+use larks_look_gpui::{weight, sp, 
     Icon, chip, color, control_radius, dp, glass_group, icon, island_edge, island_fill, island_run,
     lifted, solid,
 };
@@ -256,8 +256,8 @@ impl Messages {
                         .px(dp(ROW_PAD))
                         .pt(dp(11.))
                         .pb(dp(3.))
-                        .text_size(dp(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(sp(12.))
+                        .font_weight(weight(FontWeight::SEMIBOLD))
                         .text_color(solid(look.accent_text))
                         .child(label.to_uppercase())
                 }))
@@ -352,11 +352,11 @@ impl Messages {
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .font_weight(if unread {
+                                        .font_weight(weight(if unread {
                                             FontWeight::BOLD
                                         } else {
                                             FontWeight::SEMIBOLD
-                                        })
+                                        }))
                                         .child(self.marked_text(name, marks)),
                                 )
                                 .children(self.pins.contains(&peer).then(|| {
@@ -365,7 +365,7 @@ impl Messages {
                                 .child(
                                     div()
                                         .flex_none()
-                                        .text_size(dp(12.))
+                                        .text_size(sp(12.))
                                         .text_color(solid(ink))
                                         .child(time),
                                 ),
@@ -380,7 +380,7 @@ impl Messages {
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .text_size(dp(14.))
+                                        .text_size(sp(14.))
                                         .text_color(solid(ink))
                                         .child(preview),
                                 )
@@ -741,13 +741,13 @@ impl Messages {
                     .child(
                         div()
                             .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .child(title.clone()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(dp(14.))
+                            .text_size(sp(14.))
                             .text_color(solid(secondary))
                             .when(*typed, |detail| detail.opacity(0.8))
                             .child(detail.replace('\n', " ")),
@@ -866,8 +866,8 @@ impl Messages {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(dp(20.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(sp(20.))
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .child(title.into())
     }
 

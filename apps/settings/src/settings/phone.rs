@@ -4,7 +4,7 @@
 //! here or on the Bluetooth page; everything else is read, not set.
 
 use larks_look::words::{fill, tr};
-use larks_look_gpui::{Icon, dp, island, say, solid};
+use larks_look_gpui::{Icon, dp, island, say, solid, sp, weight};
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*};
 
 use super::parts::ROW_PAD;
@@ -199,8 +199,8 @@ impl Settings {
             .child(
                 div()
                     .pt(dp(6.))
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(model),
             )
             .child(
@@ -245,9 +245,9 @@ impl Settings {
                     .gap(dp(5.))
                     .child(
                         div()
-                            .text_size(dp(64.))
-                            .line_height(dp(64.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(sp(64.))
+                            .line_height(sp(64.))
+                            .font_weight(weight(FontWeight::MEDIUM))
                             .child(big),
                     )
                     .child(div().flex_1().child(say(small)))

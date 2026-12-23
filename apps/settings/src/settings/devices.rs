@@ -9,7 +9,7 @@ use larks_look_gpui::say;
 use std::future::Future;
 use std::rc::Rc;
 
-use larks_look_gpui::{Icon, dp, island, solid};
+use larks_look_gpui::{Icon, dp, island, solid, sp, weight};
 use gpui::{Context, Div, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*};
 
 use super::parts::{Fill, ROW_PAD, RUN_GAP};
@@ -284,8 +284,8 @@ impl Settings {
             .child(
                 div()
                     .pt(dp(6.))
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(device.name.clone()),
             )
             .child(
@@ -571,8 +571,8 @@ impl Settings {
         let code = |code: String| {
             div()
                 .py(dp(10.))
-                .text_size(dp(32.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(sp(32.))
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .child(grouped(&code))
         };
         let typed = self.code_field.read(cx).text().trim().to_owned();

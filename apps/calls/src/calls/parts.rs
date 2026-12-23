@@ -8,7 +8,7 @@ use std::time::Instant;
 use larks_contacts::dialable;
 use larks_look::mobile::TOUCH;
 use larks_look::{INSET, PRESSED_FILL, floating, lerp_rgb, motion, on, palette};
-use larks_look_gpui::{
+use larks_look_gpui::{weight, sp, 
     Icon, color, control_fill, control_radius, dp, glass_group, icon, island, island_edge,
     island_fill, lifted, solid,
 };
@@ -117,8 +117,8 @@ impl Calls {
             .items_center()
             .justify_center()
             .bg(solid(fill))
-            .text_size(dp(diameter * 0.36))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(sp(diameter * 0.36))
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(solid(on(fill)))
             .child(data::initials(name))
     }
@@ -174,7 +174,7 @@ impl Calls {
             .justify_center()
             .gap(dp(8.))
             .rounded(control_radius(&self.look))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(solid(ink))
             .children(glyph.map(|glyph| icon(glyph, dp(ICON), solid(ink))))
             .children(label);
@@ -358,8 +358,8 @@ impl Calls {
             .px(dp(ROW_PAD))
             .pt(dp(11.))
             .pb(dp(3.))
-            .text_size(dp(12.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(sp(12.))
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(solid(self.look.accent_text))
             .child(label.to_uppercase())
     }
@@ -401,7 +401,7 @@ impl Calls {
             .child(
                 div()
                     .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .text_color(solid(title_ink.unwrap_or(palette.foreground)))
                     .child(title),
             )
@@ -411,7 +411,7 @@ impl Calls {
                     .items_center()
                     .gap(dp(5.))
                     .min_w_0()
-                    .text_size(dp(14.))
+                    .text_size(sp(14.))
                     .text_color(solid(palette.secondary))
                     .child(detail),
             )
@@ -446,8 +446,8 @@ impl Calls {
             )
             .child(
                 div()
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .line_height(gpui::relative(1.2))
                     .child(title),
             )
@@ -492,8 +492,8 @@ impl Calls {
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(title),
             )
             .child(
@@ -542,8 +542,8 @@ impl Calls {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(dp(20.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(sp(20.))
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .child(title.into())
     }
 

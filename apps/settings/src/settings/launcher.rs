@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use gpui::{AnyElement, Context, Div, FontWeight, ObjectFit, div, img, prelude::*, px};
-use larks_look_gpui::{Icon, control_fill, dp, icon, say, solid};
+use larks_look_gpui::{Icon, control_fill, dp, icon, say, solid, sp, weight};
 use serde_json::{Value, json};
 
 use super::dragging::{DragList, Dragged};
@@ -276,8 +276,8 @@ impl Settings {
                 .bg(solid(self.look.palette.raised))
                 .px(dp(24.))
                 .pt(dp(26.))
-                .text_size(dp(18.))
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(sp(18.))
+                .font_weight(weight(FontWeight::MEDIUM))
                 .child(super::texts::glance_date(time, twenty_four)),
         )
     }

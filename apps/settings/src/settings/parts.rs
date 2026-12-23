@@ -7,7 +7,9 @@ use gpui::{
 };
 use larks_look::mobile::TOUCH;
 use larks_look::{Appearance, PRESSED_FILL, lerp_rgb, on};
-use larks_look_gpui::{Icon, color, control_fill, control_radius, dp, icon, say, solid};
+use larks_look_gpui::{
+    Icon, color, control_fill, control_radius, dp, icon, say, solid, sp, weight,
+};
 
 use super::page::FAINT;
 use super::{Back, Layer, Motion, Settings};
@@ -245,8 +247,8 @@ impl Settings {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(dp(22.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(22.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .child(say(title))
     }
 
@@ -283,7 +285,7 @@ impl Settings {
             .gap(dp(ROW_GAP))
             .pl(dp(26.))
             .pr(dp(4.))
-            .text_size(dp(20.))
+            .text_size(sp(20.))
             .rounded_full()
             .bg(solid(self.look.palette.glass))
             .border_1()
@@ -301,8 +303,8 @@ impl Settings {
             .pt(dp(22.))
             .pb(dp(4.))
             .px(dp(8.))
-            .text_size(dp(14.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(14.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .text_color(solid(self.look.accent_text))
             .child(say(label))
     }
@@ -421,10 +423,14 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(dp(1.))
-            .child(div().font_weight(FontWeight::MEDIUM).child(say(title)))
+            .child(
+                div()
+                    .font_weight(weight(FontWeight::MEDIUM))
+                    .child(say(title)),
+            )
             .children(detail.map(|detail| {
                 div()
-                    .text_size(dp(14.))
+                    .text_size(sp(14.))
                     .text_color(solid(self.look.palette.secondary))
                     .child(say(detail))
             }))
@@ -467,7 +473,7 @@ impl Settings {
             .flex()
             .flex_col()
             .gap(dp(12.))
-            .text_size(dp(14.))
+            .text_size(sp(14.))
             .text_color(solid(self.look.palette.secondary))
             .child(self.plain_icon(Icon::Info))
             .child(say(said))
@@ -512,7 +518,7 @@ impl Settings {
             .justify_center()
             .rounded(control_radius(&self.look))
             .truncate()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(solid(ink))
             .child(say(label));
         let button = match self.fill(fill) {
@@ -592,12 +598,12 @@ impl Settings {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(say(title))
                     .children(said.map(|said| {
                         div()
-                            .text_size(dp(14.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(sp(14.))
+                            .font_weight(weight(FontWeight::MEDIUM))
                             .child(say(said))
                     })),
             )

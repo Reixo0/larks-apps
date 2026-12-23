@@ -19,7 +19,7 @@ use gpui::{
 use larks_look::Tween;
 use larks_look::mobile;
 use larks_look::{decelerate, lerp, lerp_rgb};
-use larks_look_gpui::{Icon, color, dp, icon, island, say, solid};
+use larks_look_gpui::{Icon, color, dp, icon, island, say, solid, sp, weight};
 
 use super::verify::upright;
 use super::verify_mark::{self, Inks, Shown};
@@ -203,7 +203,7 @@ impl Settings {
             .rounded_full()
             .bg(solid(fill))
             .text_color(ink)
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(weight(FontWeight::MEDIUM))
             .child(icon(Icon::New, dp(24.), ink))
             .child(say("Add"));
         self.live(button, live, cx, |this, window, cx| {
@@ -346,7 +346,7 @@ impl Settings {
                     .top(px(top - mobile::dp(72.)))
                     .px(dp(24.))
                     .text_center()
-                    .text_size(dp(18.))
+                    .text_size(sp(18.))
                     .text_color(solid(0xFFFFFF))
                     .child(say(check.said.clone())),
             )

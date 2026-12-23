@@ -27,6 +27,7 @@ pub struct Output {
     /// millihertz.
     pub rate: u32,
     pub rates: Vec<u32>,
+    pub scale: f64,
 }
 
 /// A monitor beside the phone, as Larks shows it.
@@ -250,6 +251,7 @@ impl Link {
                 name: output["name"].as_str().unwrap_or_default().to_owned(),
                 rate,
                 rates,
+                scale: output["scale"].as_f64().unwrap_or(1.0),
             }
         }))
     }
@@ -408,6 +410,11 @@ impl Link {
     pub async fn try_rate(&self, name: &str, rate: u32) -> Result<u64, Refusal> {
         self.try_outputs(name, |mode, _| mode["refresh_millihz"] = json!(rate))
             .await
+    }
+
+    /// Shows the screen saver until the next touch.
+    pub async fn preview_saver(&self) -> Result<(), Refusal> {
+        self.call("shell.screensaver.preview", None).await.map(drop)
     }
 
     /// Scales the screen named `name` to `scale` until it is kept, as

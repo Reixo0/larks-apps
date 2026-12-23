@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use larks_look::mobile::{AVATAR, TOUCH};
 use larks_look::{INSET, PRESSED_FILL, lerp_rgb, motion, on, palette};
-use larks_look_gpui::{
+use larks_look_gpui::{weight, sp, 
     Icon, color, control_fill, control_radius, dp, glass_group, icon, island, solid,
 };
 use gpui::{
@@ -65,8 +65,8 @@ impl Messages {
             .items_center()
             .justify_center()
             .bg(solid(fill))
-            .text_size(dp(diameter * 0.36))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(sp(diameter * 0.36))
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(solid(on(fill)))
             .child(data::initials(self.people.name(peer)))
     }
@@ -121,7 +121,7 @@ impl Messages {
             .justify_center()
             .gap(dp(8.))
             .rounded(control_radius(&self.look))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(solid(ink))
             .children(glyph.map(|glyph| icon(glyph, dp(ICON), solid(ink))))
             .children(label);
@@ -265,8 +265,8 @@ impl Messages {
             )
             .child(
                 div()
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .line_height(gpui::relative(1.2))
                     .child(title),
             )
@@ -330,8 +330,8 @@ impl Messages {
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(
                 div()
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(20.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(title),
             )
             .child(

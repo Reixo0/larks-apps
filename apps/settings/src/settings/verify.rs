@@ -14,7 +14,7 @@ use gpui::{
 use larks_look::mobile::{self, GESTURE_INSET};
 use larks_look::words::fill;
 use larks_look::{Appearance, Tween, decelerate, lerp};
-use larks_look_gpui::{Icon, dp, icon, say, solid};
+use larks_look_gpui::{Icon, dp, icon, say, solid, sp, weight};
 
 use super::dialogs::fade;
 use super::digits;
@@ -685,8 +685,8 @@ impl Settings {
     /// the left with the name beside the icon where the window is `wide`.
     fn verify_header(&self, said: Option<&'static str>, wide: bool) -> Div {
         let name = div()
-            .text_size(dp(14.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(14.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .text_color(solid(self.look.palette.secondary))
             .child(say("Settings"));
         let logo = img(LOGO.clone()).size(dp(32.));
@@ -705,13 +705,13 @@ impl Settings {
             .child(
                 div()
                     .pt(dp(16.))
-                    .text_size(dp(24.))
+                    .text_size(sp(24.))
                     .child(say("Verify it's you")),
             )
             .children(said.map(|said| {
                 div()
                     .pt(dp(if wide { 8. } else { 16. }))
-                    .text_size(dp(14.))
+                    .text_size(sp(14.))
                     .child(say(said))
             }))
     }
@@ -768,8 +768,8 @@ impl Settings {
             .flex()
             .items_center()
             .rounded_full()
-            .text_size(dp(14.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(14.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .text_color(solid(self.look.accent_text))
             .child(say("Use PIN"));
         let pin = self.pressable(pin, cx, |this, _, cx| this.use_pin(Said::Nothing, cx));
@@ -792,7 +792,7 @@ impl Settings {
                     .child(
                         div()
                             .pt(dp(24.))
-                            .text_size(dp(14.))
+                            .text_size(sp(14.))
                             .text_color(solid(ink))
                             .child(say(said)),
                     )
@@ -897,7 +897,7 @@ impl Settings {
                     .min_h(dp(14. * LINE))
                     .mb(dp(16.))
                     .text_center()
-                    .text_size(dp(14.))
+                    .text_size(sp(14.))
                     .text_color(solid(self.look.palette.error))
                     .child(Self::pin_said(verify.said)),
             )

@@ -9,7 +9,7 @@ use std::time::Instant;
 use larks_contacts::{dialable, same_number};
 use larks_look::mobile::{AVATAR, GROUP_HEIGHT, TOUCH, content_top};
 use larks_look::{INSET, floating};
-use larks_look_gpui::{
+use larks_look_gpui::{weight, sp, 
     Icon, chip, color, control_fill, control_radius, dp, glass_group, icon, island, shadow, solid,
 };
 use gpui::{
@@ -126,7 +126,7 @@ impl Calls {
                     div()
                         .max_w_full()
                         .truncate()
-                        .text_size(dp(13.))
+                        .text_size(sp(13.))
                         .child(first_name.to_owned()),
                 );
             if layer.live() {
@@ -176,7 +176,7 @@ impl Calls {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(contact.name.clone()),
             );
         if layer.live() {
@@ -402,12 +402,12 @@ impl Calls {
                     .child(
                         div()
                             .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .child(fill("Call {number}", &[("number", &number)])),
                     )
                     .child(
                         div()
-                            .text_size(dp(14.))
+                            .text_size(sp(14.))
                             .opacity(0.8)
                             .child(tr("Not in your contacts")),
                     ),
@@ -638,8 +638,8 @@ impl Calls {
                     div()
                         .max_w_full()
                         .truncate()
-                        .text_size(dp(26.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(sp(26.))
+                        .font_weight(weight(FontWeight::SEMIBOLD))
                         .line_height(relative(1.25))
                         .child(name),
                 )
@@ -721,8 +721,8 @@ impl Calls {
             .gap(dp(4.))
             .py(dp(8.))
             .rounded(control_radius(&self.look))
-            .text_size(dp(13.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(sp(13.))
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .child(icon(glyph, dp(ICON), ink))
             .child(label);
         if !live {
@@ -781,7 +781,7 @@ impl Calls {
                         .child(div().truncate().child(phone.number.clone()))
                         .child(
                             div()
-                                .text_size(dp(12.))
+                                .text_size(sp(12.))
                                 .text_color(solid(palette.secondary))
                                 .child(tr(phone.kind.label())),
                         ),

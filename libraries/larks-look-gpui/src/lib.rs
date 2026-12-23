@@ -8,7 +8,7 @@ pub mod input;
 
 use larks_look::{CONTROL_FILL, INSET, Look, floating, mobile, nested_radius};
 use gpui::{
-    App, BoxShadow, Div, HitboxBehavior, Hsla, LongPressEvent, MouseButton, Pixels, Stateful, Styled,
+    App, BoxShadow, Div, FontWeight, HitboxBehavior, Hsla, LongPressEvent, MouseButton, Pixels, Stateful, Styled,
     TouchPhase, Window, canvas, div, point, prelude::*, px, relative, rgba,
 };
 
@@ -64,6 +64,21 @@ pub fn on_long_press(
 /// `value` dp in logical pixels.
 pub fn dp(value: f32) -> Pixels {
     px(mobile::dp(value))
+}
+
+/// `value` sp in logical pixels: text, which follows Android's font size.
+pub fn sp(value: f32) -> Pixels {
+    px(mobile::sp(value))
+}
+
+/// The weight text of `weight` has, heavier with Android's bold text on
+/// (Configuration.FONT_WEIGHT_ADJUSTMENT_BOLD).
+pub fn weight(weight: FontWeight) -> FontWeight {
+    if mobile::bold_text() {
+        FontWeight((weight.0 + 300.).min(1000.))
+    } else {
+        weight
+    }
 }
 
 pub fn color(rgb: u32, alpha: f32) -> Hsla {
@@ -173,7 +188,7 @@ pub fn chip(look: &Look) -> Div {
         .bg(color(look.palette.glass, look.chip_alpha()))
         .border(px(floating::EDGE_WIDTH))
         .border_color(color(look.palette.foreground, look.palette.edge_alpha))
-        .text_size(dp(mobile::CHIP_TEXT))
+        .text_size(sp(mobile::CHIP_TEXT))
         .line_height(relative(1.3))
         .text_color(solid(look.palette.foreground))
         .whitespace_nowrap()

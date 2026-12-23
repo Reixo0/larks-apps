@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use larks_look::mobile::{GESTURE_INSET, TAB_BAR, content_top};
 use larks_look::{INSET, floating};
-use larks_look_gpui::{Icon, color, dp, icon, island_fill, solid};
+use larks_look_gpui::{weight, sp, Icon, color, dp, icon, island_fill, solid};
 use gpui::{AnyElement, Context, Div, FontWeight, div, list, prelude::*, px, relative};
 
 use super::parts::{Face, Fill, ROW_AVATAR, SMALL_ICON, Segment, place};
@@ -176,7 +176,7 @@ impl Calls {
             .child(
                 div()
                     .flex_none()
-                    .text_size(dp(12.))
+                    .text_size(sp(12.))
                     .text_color(solid(palette.secondary))
                     .child(data::list_time(call.time, data::now())),
             )
@@ -294,12 +294,12 @@ impl Calls {
                 .items_center()
                 .pt(dp(PILL_TOP))
                 .gap(dp(2.))
-                .text_size(dp(11.))
-                .font_weight(if selected {
+                .text_size(sp(11.))
+                .font_weight(weight(if selected {
                     FontWeight::BOLD
                 } else {
                     FontWeight::MEDIUM
-                })
+                }))
                 .text_color(solid(label_ink))
                 .child(
                     div()

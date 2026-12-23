@@ -10,7 +10,7 @@ use gpui::{
     AnyElement, Context, Div, FontWeight, ObjectFit, PathBuilder, Stateful, div, img, point,
     prelude::*, px,
 };
-use larks_look_gpui::{Icon, dp, say, solid};
+use larks_look_gpui::{Icon, dp, say, solid, sp, weight};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -514,8 +514,8 @@ impl Settings {
             .child(
                 div()
                     .flex_1()
-                    .text_size(dp(16.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(sp(16.))
+                    .font_weight(weight(FontWeight::MEDIUM))
                     .child(say("Dark theme")),
             )
             .child(self.toggle(dark));
@@ -533,7 +533,7 @@ impl Settings {
                     .px(dp(16.))
                     .text_center()
                     .truncate()
-                    .text_size(dp(12.))
+                    .text_size(sp(12.))
                     .child(say(caption)),
             )
             .child(row)

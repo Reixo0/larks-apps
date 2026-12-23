@@ -211,6 +211,14 @@ impl Item {
 /// screen's.
 const WALLPAPER_EFFECTS: &[&str] = &["Disabled", "Lock wallpaper"];
 
+/// Android's font sizes (entryvalues_font_size).
+const FONT_SIZES: &[&str] = &["85%", "100%", "115%", "130%", "150%", "180%", "200%"];
+
+/// Its display sizes: DisplayDensityUtils' steps of 15 % between 70 % and
+/// what leaves a screen of this width 320 dp, and the panel's scale at each.
+const DISPLAY_SIZES: &[&str] = &["Smaller", "Small", "Default", "Large", "Larger"];
+pub const DISPLAY_SCALES: [f64; 5] = [1.4, 1.7, 2.0, 2.3, 2.6];
+
 /// A row Android has and this phone does not yet: faint and still, with
 /// what it says there under it.
 const fn soon(key: &'static str, title: &'static str) -> Item {
@@ -1132,16 +1140,16 @@ summary: "Dark theme, font size, touch",
 content: Content::Display(&[section("Brightness", &[item("display.adaptive", "Adaptive brightness", Kind::Opens)
 .from(Source::Own),
 soon("display.hdr", "Enhanced HDR brightness"),
-soon("display.dim", "Extra dim").detail("Dim screen beyond the minimum brightness")]),
+item("display.dim", "Extra dim", Kind::Opens).detail("Dim screen beyond the minimum brightness")]),
 section("Lock display", &[link("display.lockscreen", "Lock screen", "lockdisplay").detail("Shortcuts, notifications, when to show"),
 item("display.aod", "Always-on display", Kind::Opens).detail("Show time, date and notifications while the screen is off"),
 item("display.timeout", "Screen timeout", Kind::Opens).from(Source::Own),
 soon_switch("display.wakeguard", "Prevent accidental wake-up", false).detail("Check the proximity sensor prior to waking up screen"),
 soon_switch("display.facedown", "Face down detection", false).detail("Turn off screen after a short period when device is flipped over")]),
 section("Appearance", &[item("display.dark", "Dark theme", Kind::Opens).from(Source::Own),
-soon("display.size", "Display size and text").detail("Font size, display size, bold text, outline text"),
+item("display.size", "Display size and text", Kind::Opens).detail("Font size, display size, bold text, outline text"),
 link("display.navigation", "Navigation mode", "navigation").detail("Gesture navigation"),
-soon("display.saver", "Screen saver").detail("Off"),
+item("display.saver", "Screen saver", Kind::Opens).from(Source::Own),
 soon("display.width", "Smallest width")]),
 section("Color", &[soon("display.livedisplay", "LiveDisplay").detail("Optimize your screen based on time of day and ambient conditions to improve readability and reduce eyestrain"),
 item("display.nightlight", "Night Light", Kind::Opens)
@@ -1153,7 +1161,7 @@ soon("display.cutout", "Display cutout").detail("Device default"),
 item("display.blurs", "Allow window-level blurs", Kind::Opens).from(Source::Own),
 soon("display.fullscreen", "Full screen apps").detail("Android apps that fill the whole screen"),
 soon("display.motioncues", "Vehicle Motion Cues").detail("Show animated dots on screen edges that move with vehicle motion to help prevent motion sickness"),
-soon_switch("display.wake", "Tap to wake", false).detail("Double-tap anywhere on the screen to wake device"),
+item("display.wake", "Tap to wake", Kind::Toggle(true)).detail("Double-tap anywhere on the screen to wake device").larks("display.tapToWake"),
 item("display.sleep", "Tap to sleep", Kind::Toggle(false))
 .detail("Double-tap on the status bar or lockscreen to turn off the display")
 .larks("statusBar.tapToSleep"),
@@ -1516,7 +1524,7 @@ icon: Icon::MainAccessibility,
 summary: "Display, interaction, audio",
 content: Content::Settings(&[section("Screen reader", &[soon("accessibility.reader", "Screen reader").icon(Icon::AccessReader).detail("Off"),
 soon("accessibility.speak", "Select to Speak").icon(Icon::AccessSpeak).detail("Off")]),
-section("Display", &[soon("accessibility.size", "Display size and text").icon(Icon::AccessText).detail("Font size, display size, bold text, outline text"),
+section("Display", &[link("accessibility.size", "Display size and text", "display.size").icon(Icon::AccessText).detail("Font size, display size, bold text, outline text"),
 item("accessibility.motion", "Color and motion", Kind::Opens).icon(Icon::AccessMotion).detail("Dark theme, color correction, remove animations"),
 soon("accessibility.magnification", "Magnification").icon(Icon::AccessMagnify).detail("Off")]),
 section("Interaction controls", &[soon("accessibility.menu", "Accessibility Menu").icon(Icon::AccessMenu).detail("Off"),
@@ -1770,6 +1778,46 @@ title: "Screen timeout",
 icon: Icon::Display,
 summary: "When the idle screen turns off",
 content: Content::Settings(&[lead(&[soon_switch("display.timeout.attention", "Screen attention", false).detail("Prevents your screen from turning off if you're looking at it")])]),
+},
+),
+(
+"display",
+Page {
+id: "display.dim",
+title: "Extra dim",
+icon: Icon::Display,
+summary: "Dim screen beyond the minimum brightness",
+content: Content::Settings(&[lead(&[item("display.dim.use", "Make screen extra dim", Kind::Toggle(false)).larks("display.extraDim")]),
+section("Options", &[item("display.dim.intensity", "Intensity", Kind::Slider(8.0 / 13.0))
+.from(Source::Range("display.extraDimStrength", 90.0, 25.0)).only("display.dim.use", &[1]),
+item("display.dim.keep", "Keep on after device restarts", Kind::Toggle(false)).larks("display.extraDimPersist").only("display.dim.use", &[1]),
+soon_switch("display.dim.shortcut", "Extra dim shortcut", false).detail("Off")])]),
+},
+),
+(
+"display",
+Page {
+id: "display.saver",
+title: "Screen saver",
+icon: Icon::Display,
+summary: "What the screen shows while the phone charges",
+content: Content::Settings(&[lead(&[item("display.saver.use", "Use screen saver", Kind::Toggle(false)).larks("display.screenSaver")]),
+lead(&[soon("display.saver.when", "When to show").detail("While charging")]),
+lead(&[soon_switch("display.saver.lowlight", "Low light mode", true).detail("On/Low light clock will show when your environment is dark")])]),
+},
+),
+(
+"display",
+Page {
+id: "display.size",
+title: "Display size and text",
+icon: Icon::Display,
+summary: "Font size, display size, bold text, outline text",
+content: Content::Settings(&[section("Size options", &[item("display.size.font", "Font size", Kind::Choice(FONT_SIZES, 1))
+.from(Source::Numbers("display.fontSize", &[85, 100, 115, 130, 150, 180, 200])).detail("Make text bigger or smaller"),
+item("display.size.scale", "Display size", Kind::Choice(DISPLAY_SIZES, 2)).from(Source::Own).detail("Make everything bigger or smaller")]),
+section("Style options", &[item("display.size.bold", "Bold text", Kind::Toggle(false)).larks("display.boldText"),
+soon_switch("display.size.outline", "Outline text", false).detail("Add a black or white background around text to increase the contrast")])]),
 },
 ),
 (
@@ -3647,7 +3695,7 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
     };
     match key {
         _ if key.starts_with("statusbar.pad") => Some((low, high, 1.0, "dp")),
-        "dock.radius" => Some((low, high, 1.0, "dp")),
+        "display.dim.intensity" | "dock.radius" => Some((low, high, 1.0, "dp")),
         _ if key.starts_with("dock.margin") => Some((low, high, 5.0, "px")),
         _ if key.starts_with("sound.vibration.custom") => Some((low, high, 100.0, "ms")),
         "statusbar.traffic.threshold" => Some((low, high, 10.0, "KB/s")),
@@ -3689,7 +3737,7 @@ pub fn meant(key: &str, level: f32) -> f32 {
 }
 
 /// How a slider's row is laid out, as on the page Android has it on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SliderLook {
     /// Only the title and the track.
     Plain,
@@ -3700,12 +3748,22 @@ pub enum SliderLook {
     /// The value under the title, a step less and more beside the track and
     /// back to the start under it: EvolutionX's CustomSeekBarPreference.
     Steps,
+    /// A step less and more at the track's ends: Android's font size.
+    Sizes,
 }
 
 pub fn slider_look(key: &str) -> SliderLook {
     let from = |pages: &[&str]| pages.iter().any(|page| key.starts_with(page));
-    if key == "display.brightness" || key == "display.nightlight.intensity" {
+    if [
+        "display.brightness",
+        "display.nightlight.intensity",
+        "display.dim.intensity",
+    ]
+    .contains(&key)
+    {
         SliderLook::Plain
+    } else if key.starts_with("display.size.") {
+        SliderLook::Sizes
     } else if find(key).is_some_and(|item| matches!(item.source, Source::Volume(_))) {
         SliderLook::Volume
     } else if from(&[
@@ -3735,6 +3793,8 @@ pub fn counts(item: &Item) -> Option<&'static [&'static str]> {
         "homescreen.grid.columns",
         "homescreen.grid.rows",
         "homescreen.grid.dock",
+        "display.size.font",
+        "display.size.scale",
     ]
     .contains(&item.key)
     .then_some(options)

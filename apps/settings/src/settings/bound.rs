@@ -187,6 +187,7 @@ impl Settings {
                     .iter()
                     .position(|&(_, delay)| u64::from(delay) == seconds)
             }
+            "display.size.scale" => self.display_size(),
             "language.system" => Some(self.language_picked()),
             _ => None,
         }
@@ -332,6 +333,15 @@ impl Settings {
                 self.grid.push((item.key, option));
             }
             self.ask_home(HomeShot::Grid, cx);
+            return cx.notify();
+        }
+        // The whole screen changes, so only once the finger lets go.
+        if item.key == "display.size.scale" {
+            self.grid.retain(|(key, _)| *key != item.key);
+            self.grid.push((item.key, option));
+            if done {
+                self.set_display_size(option, cx);
+            }
             return cx.notify();
         }
         let Source::Numbers(path, numbers) = item.source else {

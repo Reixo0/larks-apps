@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use larks_look::mobile::{AVATAR, content_top};
 use larks_look::{INSET, MIN_RADIUS};
-use larks_look_gpui::{
+use larks_look_gpui::{weight, sp, 
     Icon, chip, color, control_fill, control_radius, dp, icon, island, island_run, lifted, solid,
 };
 use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
@@ -263,7 +263,7 @@ impl Messages {
                     .child(div().truncate().child(label.into()))
                     .children(detail.map(|detail| {
                         div()
-                            .text_size(dp(12.))
+                            .text_size(sp(12.))
                             .text_color(solid(self.look.palette.secondary))
                             .child(detail)
                     })),
@@ -312,7 +312,7 @@ impl Messages {
                     control_radius(&self.look).as_f32(),
                     3.0,
                 )))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .child(slot.to_string());
             if chosen {
                 segment = segment

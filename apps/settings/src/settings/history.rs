@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, Div, ObjectFit, StyledImage, div, img, prelude::*};
 use larks_look::words::tr;
-use larks_look_gpui::{Icon, dp, solid};
+use larks_look_gpui::{Icon, dp, solid, sp};
 use serde_json::Value;
 
 use super::parts::{ROW_GAP, ROW_PAD};
@@ -88,7 +88,7 @@ impl Settings {
                     None => self.tile(Icon::Bell, ICON).into_any_element(),
                 };
                 let secondary = solid(self.look.palette.secondary);
-                let line = |text: &str| div().text_size(dp(14.)).child(text.to_owned());
+                let line = |text: &str| div().text_size(sp(14.)).child(text.to_owned());
                 // Its own words, never translated.
                 let row =
                     div()

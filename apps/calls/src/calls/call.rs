@@ -10,7 +10,7 @@ use std::time::Instant;
 use larks_look::INSET;
 use larks_look::mobile::{GROUP_HEIGHT, TOUCH, content_top};
 use larks_look::palette;
-use larks_look_gpui::{Icon, control_fill, control_radius, dp, glass_group, icon, solid};
+use larks_look_gpui::{weight, sp, Icon, control_fill, control_radius, dp, glass_group, icon, solid};
 use gpui::{AnyElement, Context, Div, FontWeight, Stateful, Window, div, prelude::*, px};
 
 use super::keypad::CALL;
@@ -58,8 +58,8 @@ impl Calls {
             self.people.name(&live.number).to_owned(),
             vec![
                 div()
-                    .text_size(dp(17.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(17.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(self.status(live, now)),
                 self.secondary(detail),
             ],
@@ -298,7 +298,7 @@ impl Calls {
                     .bg(tile)
                     .child(icon(glyph, dp(ICON), solid(ink))),
             )
-            .child(div().text_size(dp(12.)).child(label));
+            .child(div().text_size(sp(12.)).child(label));
         if !active {
             return control;
         }
@@ -366,13 +366,13 @@ impl Calls {
                     .child(
                         div()
                             .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .child(self.people.name(&live.number).to_owned()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(dp(12.))
+                            .text_size(sp(12.))
                             .child(self.status(live, now)),
                     ),
             )

@@ -13,12 +13,12 @@ use gpui::{
     TouchPhase, Window, div, img, prelude::*, px,
 };
 use larks_look::{Tween, lerp};
-use larks_look_gpui::{Icon, dp, icon, say, solid};
+use larks_look_gpui::{Icon, dp, icon, say, solid, sp, weight};
 use serde_json::{Value, json};
 
 use super::page::FAINT;
 use super::{Dialog, GUTTER, INSET, Layer, Screen, Settings, bar};
-use crate::catalog::{self, Kind, Source};
+use crate::catalog::{self, Source};
 use crate::larks;
 use crate::wallpaper::{self, Choice, Placement, Target};
 
@@ -459,8 +459,8 @@ impl Settings {
                     div()
                         .h(px(label))
                         .text_center()
-                        .text_size(dp(14.))
-                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(sp(14.))
+                        .font_weight(weight(FontWeight::MEDIUM))
                         .opacity(lerp(1.0, 0.45 * plain, away))
                         .child(say(name))
                 }))
@@ -617,8 +617,8 @@ impl Settings {
             .justify_center()
             .gap(dp(11.))
             .text_color(solid(self.look.accent_text))
-            .text_size(dp(15.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(15.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .child(icon(Icon::Frame, dp(20.), solid(self.look.accent_text)))
             .child(say(if fold > 0.5 {
                 "Wallpapers"
@@ -666,9 +666,9 @@ impl Settings {
                 let digits = |digits: &'static str| {
                     div()
                         .h(dp(20.))
-                        .text_size(dp(22.))
-                        .line_height(dp(20.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(sp(22.))
+                        .line_height(sp(20.))
+                        .font_weight(weight(FontWeight::SEMIBOLD))
                         .child(digits)
                 };
                 let clock = div()
@@ -742,13 +742,13 @@ impl Settings {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(dp(18.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .text_size(sp(18.))
+                            .font_weight(weight(FontWeight::MEDIUM))
                             .child(say(item.title)),
                     )
                     .children(detail.map(|detail| {
                         div()
-                            .text_size(dp(14.))
+                            .text_size(sp(14.))
                             .text_color(solid(self.look.palette.secondary))
                             .child(say(detail))
                     }));
@@ -833,8 +833,8 @@ impl Settings {
             .rounded_full()
             .bg(fill)
             .text_color(text)
-            .text_size(dp(14.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(14.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .child(say(label))
     }
 
@@ -862,8 +862,8 @@ impl Settings {
                         .child(icon(tab.glyph, dp(18.), color))
                 })
                 .text_color(color)
-                .text_size(dp(15.))
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(sp(15.))
+                .font_weight(weight(FontWeight::MEDIUM))
                 .child(say(tab.label));
             match tab.pick {
                 Some(pick) => self
@@ -1006,8 +1006,8 @@ impl Settings {
             .child(
                 div()
                     .flex_1()
-                    .text_size(dp(18.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(sp(18.))
+                    .font_weight(weight(FontWeight::MEDIUM))
                     .child(say("Clock size")),
             )
             .child(
@@ -1102,9 +1102,9 @@ impl Settings {
                 .child(
                     div()
                         .text_center()
-                        .text_size(dp(12.))
-                        .line_height(dp(15.))
-                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(sp(12.))
+                        .line_height(sp(15.))
+                        .font_weight(weight(FontWeight::MEDIUM))
                         .child(say(name)),
                 );
             match ours {
@@ -1290,6 +1290,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::Kind;
 
     #[test]
     fn a_short_push_goes_back() {

@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use larks_contacts::same_number;
 use larks_look::INSET;
-use larks_look_gpui::{Icon, dp, island, island_run, solid};
+use larks_look_gpui::{weight, sp, Icon, dp, island, island_run, solid};
 use gpui::{
     Context, Div, FontWeight, SharedString, StyledText, Window, div, prelude::*, px, relative,
 };
@@ -320,7 +320,7 @@ impl Calls {
         let palette = &self.look.palette;
         let shown = if self.typed.is_empty() {
             div()
-                .text_size(dp(18.))
+                .text_size(sp(18.))
                 .text_color(solid(palette.secondary))
                 .child(tr("Enter a number"))
         } else {
@@ -332,7 +332,7 @@ impl Calls {
             div()
                 .max_w_full()
                 .truncate()
-                .text_size(dp(size))
+                .text_size(sp(size))
                 .line_height(relative(1.15))
                 .child(self.typed.clone())
         };
@@ -348,7 +348,7 @@ impl Calls {
                 .truncate()
                 .px(dp(8.))
                 .rounded(larks_look_gpui::control_radius(&self.look))
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .text_color(solid(self.look.accent_text))
                 .child(format!("{}{kind}", contact.name));
             if live {
@@ -474,15 +474,15 @@ impl Calls {
                     .rounded(radius)
                     .child(
                         div()
-                            .text_size(dp(30.))
+                            .text_size(sp(30.))
                             .line_height(relative(1.05))
                             .child(digit.to_string()),
                     )
                     .child(
                         div()
                             .h(dp(13.))
-                            .text_size(dp(10.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(sp(10.))
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .text_color(solid(palette.secondary))
                             .child(letters),
                     );

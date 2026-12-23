@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use larks_look::mobile::{GESTURE_INSET, GROUP_HEIGHT};
 use larks_look::{INSET, MIN_RADIUS, Look, Tween, decelerate, floating, lerp, motion, on, palette};
-use larks_look_gpui::{Icon, color, dp, icon, island, shadow, solid};
+use larks_look_gpui::{weight, sp, Icon, color, dp, icon, island, shadow, solid};
 use gpui::{
     ClickEvent, Context, DispatchPhase, Div, FontWeight, HitboxBehavior, IntoElement, ObjectFit, Pixels, Point,
     ScrollWheelEvent, Stateful, Task, TouchDragEvent, TouchPhase, Window, canvas, div, img, prelude::*, px,
@@ -502,14 +502,14 @@ impl Camera {
                     .flex_col()
                     .child(
                         div()
-                            .text_size(dp(17.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(sp(17.))
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .text_color(solid(look.palette.foreground))
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_size(dp(13.))
+                            .text_size(sp(13.))
                             .text_color(solid(look.palette.secondary))
                             .child(detail),
                     ),
@@ -668,8 +668,8 @@ impl Camera {
                 .flex()
                 .flex_col()
                 .gap(dp(2.))
-                .child(div().text_size(dp(12.)).text_color(solid(look.palette.secondary)).child(label))
-                .child(div().text_size(dp(15.)).text_color(solid(look.palette.foreground)).child(value))
+                .child(div().text_size(sp(12.)).text_color(solid(look.palette.secondary)).child(label))
+                .child(div().text_size(sp(15.)).text_color(solid(look.palette.foreground)).child(value))
         };
         let megapixels = info.width as f32 * info.height as f32 / 1e6;
         let name = path.file_name().map_or(String::new(), |name| name.to_string_lossy().into_owned());
@@ -711,8 +711,8 @@ impl Camera {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(dp(15.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(sp(15.))
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .cursor_pointer()
                 .child(label)
         };
@@ -742,13 +742,13 @@ impl Camera {
                     .on_click(|_, _, cx| cx.stop_propagation())
                     .child(
                         div()
-                            .text_size(dp(17.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(sp(17.))
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .child(tr("Delete this photo?")),
                     )
                     .child(
                         div()
-                            .text_size(dp(14.))
+                            .text_size(sp(14.))
                             .text_color(solid(look.palette.secondary))
                             .child(tr("It is removed from Pictures/Camera. This cannot be undone.")),
                     )
@@ -823,8 +823,8 @@ impl Camera {
                         .pt(dp(16.))
                         .pb(dp(8.))
                         .px(dp(4.))
-                        .text_size(dp(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(sp(15.))
+                        .font_weight(weight(FontWeight::SEMIBOLD))
                         .child(label),
                 )
                 .children(rows)
@@ -847,7 +847,7 @@ impl Camera {
                     island(look)
                         .mt(dp(16.))
                         .p(dp(16.))
-                        .text_size(dp(15.))
+                        .text_size(sp(15.))
                         .child(tr("No photos yet. The ones you take appear here.")),
                 )
             });

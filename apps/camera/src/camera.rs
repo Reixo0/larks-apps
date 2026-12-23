@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use larks_look::mobile::GESTURE_INSET;
 use larks_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
-use larks_look_gpui::{Icon, chip, color, dp, icon, island, solid};
+use larks_look_gpui::{weight, sp, Icon, chip, color, dp, icon, island, solid};
 use gpui::{
     App, AsyncApp, AsyncWindowContext, ClickEvent, Context, FocusHandle, Focusable, Font, FontWeight, ObjectFit,
     RenderImage, SharedString, Stateful, Subscription, Task, Transformation, WeakEntity, Window, actions, div, img,
@@ -610,8 +610,8 @@ impl Camera {
             .when(timer_on, |button| {
                 button
                     .text_color(tint(true))
-                    .text_size(dp(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(14.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(fill("{seconds} s", &[("seconds", &self.timer.to_string())]))
             })
             .on_click(cx.listener(|this, _, _, cx| {
@@ -715,8 +715,8 @@ impl Camera {
             area = area.child(
                 layer().flex().items_center().justify_center().child(
                     div()
-                        .text_size(dp(120.))
-                        .font_weight(FontWeight::LIGHT)
+                        .text_size(sp(120.))
+                        .font_weight(weight(FontWeight::LIGHT))
                         .text_color(solid(0xffffff))
                         .child(format!("{left}")),
                 ),
@@ -730,7 +730,7 @@ impl Camera {
             div().absolute().inset_0().flex().items_center().justify_center().p(dp(24.)).child(
                 island(look)
                     .p(dp(16.))
-                    .text_size(dp(15.))
+                    .text_size(sp(15.))
                     .text_color(solid(look.palette.foreground))
                     .child(message),
             )
@@ -755,8 +755,8 @@ impl Camera {
                 .justify_center()
                 .cursor_pointer()
                 .when(chosen, |button| button.bg(color(look.palette.glass, ZOOM_TINT)))
-                .text_size(dp(if chosen { 13. } else { 12. }))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(sp(if chosen { 13. } else { 12. }))
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .text_color(solid(if chosen { look.accent } else { look.palette.foreground }))
                 .child(zoom_label(zoom, chosen))
                 .on_click(cx.listener(move |this, _, _, cx| {

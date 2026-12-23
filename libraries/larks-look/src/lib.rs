@@ -193,6 +193,8 @@ pub mod motion {
 /// Layout of a phone screen, in logical pixels (lp) unless marked dp.
 /// Handhelds run at scale 2 for 225 ppi.
 pub mod mobile {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+
     /// Logical pixels in an Android dp: Larks lays handheld panels out at
     /// 225 logical pixels per inch (larksd's HANDHELD_LOGICAL_PPI), and the
     /// shell draws Android's parts at 234 to 160 dp (468 dpi at two pixels
@@ -228,6 +230,50 @@ pub mod mobile {
 
     pub fn dp(value: f32) -> f32 {
         value * DP
+    }
+
+    /// Android's font scale in percent, and whether its text is bold.
+    static FONT_SIZE: AtomicU32 = AtomicU32::new(100);
+    static BOLD: AtomicBool = AtomicBool::new(false);
+
+    /// Takes the text's size and weight from Larks's settings.
+    pub(super) fn follow_text(settings: &super::Value) {
+        let display = &settings["display"];
+        let size = display["fontSize"].as_f64().unwrap_or(100.0);
+        FONT_SIZE.store(size.clamp(85.0, 200.0).round() as u32, Relaxed);
+        BOLD.store(display["boldText"] == true, Relaxed);
+    }
+
+    pub fn bold_text() -> bool {
+        BOLD.load(Relaxed)
+    }
+
+    /// `value` sp in logical pixels, at the font size kept.
+    pub fn sp(value: f32) -> f32 {
+        dp(scaled(value, FONT_SIZE.load(Relaxed)))
+    }
+
+    const SP: [f32; 9] = [8., 10., 12., 14., 18., 20., 24., 30., 100.];
+
+    /// Android's FontScaleConverterFactory: small text grows by all of the
+    /// font size, large text by less. In dp.
+    pub fn scaled(sp: f32, percent: u32) -> f32 {
+        let table: [f32; 9] = match percent {
+            115 => [9.2, 11.5, 13.8, 16.4, 19.8, 21.8, 25.2, 30., 100.],
+            130 => [10.4, 13., 15.6, 18.8, 21.6, 23.6, 26.4, 30., 100.],
+            150 => [12., 15., 18., 22., 24., 26., 28., 30., 100.],
+            180 => [14.4, 18., 21.6, 24.4, 27.6, 30.8, 32.8, 34.8, 100.],
+            200 => [16., 20., 24., 26., 30., 34., 36., 38., 100.],
+            _ => return sp * percent as f32 / 100.,
+        };
+        if sp <= SP[0] {
+            return sp * percent as f32 / 100.;
+        }
+        let Some(above) = SP.iter().position(|&size| size >= sp) else {
+            return sp;
+        };
+        let along = (sp - SP[above - 1]) / (SP[above] - SP[above - 1]);
+        table[above - 1] + (table[above] - table[above - 1]) * along
     }
 
     /// Where what rides on the on-screen keyboard sits, lp above the
@@ -397,6 +443,7 @@ impl Look {
     pub fn load() -> Self {
         let settings = settings();
         words::follow(&settings);
+        mobile::follow_text(&settings);
         let wallpaper = wallpaper_accent_path()
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| wallpaper_accent(&bytes));
@@ -763,6 +810,16 @@ mod tests {
     /// `fill` at `alpha` over `under`.
     fn over(fill: u32, alpha: f32, under: u32) -> u32 {
         lerp_rgb(under, fill, alpha)
+    }
+
+    #[test]
+    fn text_grows_as_androids() {
+        use super::mobile::scaled;
+        assert_eq!(scaled(14., 100), 14.);
+        assert_eq!(scaled(20., 85), 17.);
+        assert_eq!(scaled(14., 200), 26.);
+        assert!((scaled(16., 130) - 20.2).abs() < 1e-4);
+        assert_eq!(scaled(120., 200), 120.);
     }
 
     #[test]

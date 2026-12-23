@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use gpui::{Animation, AnimationExt, Context, Div, FontWeight, Stateful, div, prelude::*, px};
-use larks_look_gpui::{Icon, control_fill, dp, icon, say, solid};
+use larks_look_gpui::{Icon, control_fill, dp, icon, say, solid, sp, weight};
 
 use super::page::FAINT;
 use super::panel::screen_off;
@@ -46,6 +46,26 @@ impl Settings {
             "hotspot.speed" => parts = self.hotspot_speed_form(cx),
             "hotspot.devices" => self.hotspot_devices_form(&mut parts),
             "display.rate" => parts.insert(0, self.rates_drawing()),
+            "display.dim" => {
+                parts.insert(0, self.dim_drawing());
+                parts.insert(
+                    0,
+                    self.intro("Make your screen dimmer so that it's more comfortable to read"),
+                );
+                parts.push(self.footer(
+                    "Extra dim can be helpful when:\n\u{2022} Your phone's default minimum \
+                     brightness is still too bright\n\u{2022} You're using your phone in dark \
+                     situations, like at night or in a dark room before bed",
+                ));
+            }
+            "display.saver" => {
+                let at = parts.len() - 1;
+                parts.insert(at, self.saver_picker(width, layer, cx));
+            }
+            "display.size" => {
+                parts.insert(0, self.text_preview(layer, cx));
+                parts.push(self.reset_sizes_button(layer, cx));
+            }
             "display.timeout" => {
                 if let Some(rows) = self.timeout_rows(layer, cx) {
                     parts = vec![rows];
@@ -211,7 +231,7 @@ impl Settings {
             .rounded_full()
             .bg(solid(self.look.accent))
             .text_color(solid(self.look.on_accent))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(weight(FontWeight::MEDIUM))
             .when(!changed, |button| button.opacity(FAINT))
             .child(say("Apply"));
         div().pt(dp(RUN_GAP)).child(self.live(
@@ -262,8 +282,8 @@ impl Settings {
             )
             .child(
                 div()
-                    .text_size(dp(14.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(sp(14.))
+                    .font_weight(weight(FontWeight::MEDIUM))
                     .child(say(name)),
             )
     }
@@ -350,11 +370,11 @@ impl Settings {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(dp(14.))
+                            .text_size(sp(14.))
                             .child(say("Helen, Adam"))
                             .child(
                                 div()
-                                    .text_size(dp(12.))
+                                    .text_size(sp(12.))
                                     .text_color(quiet)
                                     .child(say("2 days ago")),
                             ),
@@ -365,8 +385,8 @@ impl Settings {
                         solid(look.on_accent),
                     )),
             )
-            .child(div().text_size(dp(17.)).child(say("Business trip report")))
-            .child(div().text_size(dp(13.)).text_color(quiet).child(say(
+            .child(div().text_size(sp(17.)).child(say("Business trip report")))
+            .child(div().text_size(sp(13.)).text_color(quiet).child(say(
                 "For further assistance, please reach out to myself or Helen.",
             )))
             .child(
@@ -376,7 +396,7 @@ impl Settings {
                         .py(dp(6.))
                         .rounded(dp(8.))
                         .bg(solid(look.container))
-                        .text_size(dp(13.))
+                        .text_size(sp(13.))
                         .text_color(solid(look.on_container))
                         .child(say("Client expenses")),
                 ),
@@ -394,7 +414,7 @@ impl Settings {
                 div()
                     .flex()
                     .justify_center()
-                    .text_size(dp(15.))
+                    .text_size(sp(15.))
                     .child(say("Preview")),
             )
             .child(message)
@@ -573,7 +593,7 @@ impl Settings {
             .flex()
             .justify_center()
             .pt(dp(40.))
-            .text_size(dp(22.))
+            .text_size(sp(22.))
             .text_color(solid(0xffffff))
             .child(say("09:30"));
         div()
@@ -651,8 +671,8 @@ impl Settings {
             .child(
                 div()
                     .pb(dp(6.))
-                    .text_size(dp(24.))
-                    .font_weight(FontWeight::BOLD)
+                    .text_size(sp(24.))
+                    .font_weight(weight(FontWeight::BOLD))
                     .child(say("09:30")),
             )
             .when(shown, |screen| {
@@ -693,7 +713,7 @@ impl Settings {
             .w(dp(40.))
             .flex()
             .justify_center()
-            .text_size(dp(20.))
+            .text_size(sp(20.))
             .child("1");
         let row = div()
             .id(item.key)
@@ -719,7 +739,7 @@ impl Settings {
             .rounded_full()
             .bg(solid(self.look.container))
             .text_color(ink)
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(weight(FontWeight::MEDIUM))
             .child(icon(Icon::Add, dp(20.), ink))
             .child(say("Add a language"));
         let add = self.live(add, layer.live(), cx, move |this, _, cx| {

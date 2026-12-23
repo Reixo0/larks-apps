@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use larks_look::mobile::TOUCH;
 use larks_look::nested_radius;
-use larks_look_gpui::{Icon, control_fill, control_radius, dp, icon, say, solid};
+use larks_look_gpui::{Icon, control_fill, control_radius, dp, icon, say, solid, sp, weight};
 use gpui::{
     Context, DispatchPhase, Div, FontWeight, HitboxBehavior, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, SharedString, Stateful, TouchDragEvent, TouchPhase,
@@ -233,7 +233,30 @@ impl Settings {
         match look {
             SliderLook::Plain => row
                 .child(self.line(glyph, title.into(), detail))
-                .child(div().px(dp(TRACK_INSET)).child(track)),
+                .child(div().px(dp(TRACK_INSET)).child(track))
+                .children((key == "display.dim.intensity").then(|| {
+                    div()
+                        .flex()
+                        .justify_between()
+                        .text_size(sp(14.))
+                        .text_color(solid(self.look.palette.secondary))
+                        .child(say("Dimmer"))
+                        .child(say("Brighter"))
+                })),
+            SliderLook::Sizes => {
+                let step = catalog::level_step(key);
+                let to = |next: f32| next.clamp(0.0, 1.0);
+                let (less, more) = (to(level - step), to(level + step));
+                row.child(self.line(glyph, title.into(), detail)).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(dp(TRACK_INSET))
+                        .child(self.nudge(key, Icon::Remove, live, less, cx, slide.clone()))
+                        .child(track.flex_1().min_w_0())
+                        .child(self.nudge(key, Icon::Add, live, more, cx, slide)),
+                )
+            }
             SliderLook::Side => row
                 .child(self.line(glyph, title.into(), detail).child(self.value(shown)))
                 .child(div().px(dp(TRACK_INSET)).child(track)),
@@ -292,14 +315,25 @@ impl Settings {
     ) -> Stateful<Div> {
         let ink = solid(self.look.palette.foreground);
         let reset = glyph == Icon::Reset;
+        let bare = catalog::slider_look(key) == SliderLook::Sizes;
         let face = div()
-            .size(dp(20.))
+            .size(dp(if bare { 24. } else { 20. }))
             .flex()
             .items_center()
             .justify_center()
             .rounded_full()
-            .when(!reset, |face| face.bg(control_fill(&self.look)))
-            .child(icon(glyph, dp(if reset { 18. } else { 16. }), ink));
+            .when(!reset && !bare, |face| face.bg(control_fill(&self.look)))
+            .child(icon(
+                glyph,
+                dp(if bare {
+                    24.
+                } else if reset {
+                    18.
+                } else {
+                    16.
+                }),
+                ink,
+            ));
         // The touch reaches past the circle.
         let button = div()
             .id((key, glyph as usize + 8))
@@ -498,7 +532,9 @@ impl Settings {
         // each, any other one at its end.
         let steps = match look {
             SliderLook::Volume => 0,
-            SliderLook::Side => (1.0 / catalog::level_step(key)).round() as usize,
+            SliderLook::Side | SliderLook::Sizes => {
+                (1.0 / catalog::level_step(key)).round() as usize
+            }
             SliderLook::Plain | SliderLook::Steps => 1,
         };
         let steps = if steps > 20 { 1 } else { steps };
@@ -685,7 +721,7 @@ impl Settings {
                 .justify_center()
                 .rounded(radius)
                 .truncate()
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .child(say(*option));
             if disabled {
                 let dim = segment.opacity(FAINT);

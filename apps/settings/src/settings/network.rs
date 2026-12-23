@@ -12,7 +12,7 @@ use gpui::{
     Stateful, Window, bounds, div, point, prelude::*, px, size,
 };
 use larks_look::words::fill;
-use larks_look_gpui::{Icon, dp, icon, on_long_press, say, solid};
+use larks_look_gpui::{Icon, dp, icon, on_long_press, say, solid, sp, weight};
 
 use super::networks::refused;
 use super::{Behind, Dialog, Layer, Screen, Settings};
@@ -103,8 +103,8 @@ impl Settings {
             .child(self.live(pill, ready, cx, action))
             .child(
                 div()
-                    .text_size(dp(14.))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(sp(14.))
+                    .font_weight(weight(FontWeight::MEDIUM))
                     .child(say(label)),
             )
     }
@@ -136,13 +136,13 @@ impl Settings {
                     .pt(dp(16.))
                     .max_w_full()
                     .truncate()
-                    .text_size(dp(24.))
+                    .text_size(sp(24.))
                     .child(saved.name.clone()),
             )
             .child(
                 div()
                     .pt(dp(2.))
-                    .text_size(dp(14.))
+                    .text_size(sp(14.))
                     .text_color(solid(self.look.palette.secondary))
                     .child(say(status)),
             );
@@ -731,7 +731,7 @@ impl Settings {
         let label = |label: &'static str| {
             div()
                 .pt(dp(16.))
-                .text_size(dp(12.))
+                .text_size(sp(12.))
                 .text_color(solid(self.look.accent_text))
                 .child(say(label))
         };

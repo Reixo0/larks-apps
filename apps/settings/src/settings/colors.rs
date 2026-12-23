@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use larks_look::mobile::TOUCH;
-use larks_look_gpui::{Icon, control_radius, dp, icon, say, solid};
+use larks_look_gpui::{Icon, control_radius, dp, icon, say, solid, sp};
 use gpui::{
     Context, Div, Stateful, Window, div, linear_color_stop, linear_gradient,
     prelude::*, px, relative,
@@ -209,7 +209,7 @@ impl Settings {
             .flex()
             .items_center()
             .gap(dp(10.))
-            .child(div().text_size(dp(20.)).child(say("Hex:")))
+            .child(div().text_size(sp(20.)).child(say("Hex:")))
             .child(div().flex_1().child(self.color_field(cx)))
             .child(set);
 
@@ -270,7 +270,7 @@ impl Settings {
                     .items_center()
                     .gap(dp(ROW_GAP))
                     .child(old_panel)
-                    .child(div().text_size(dp(20.)).child("\u{2192}"))
+                    .child(div().text_size(sp(20.)).child("\u{2192}"))
                     .child(new_panel),
             )
     }

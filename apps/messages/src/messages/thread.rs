@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use larks_look::mobile::{AVATAR_SMALL, COMPOSER_HEIGHT, TOUCH, content_top, dp as dp_lp};
 use larks_look::{INSET, MIN_RADIUS, ease_out_cubic, motion};
-use larks_look_gpui::{Icon, chip, dp, glass_island, icon, island_run, lifted, solid};
+use larks_look_gpui::{weight, sp, Icon, chip, dp, glass_island, icon, island_run, lifted, solid};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Focusable, FontWeight, HighlightStyle, MouseButton,
     StyledText, UnderlineStyle, div, list, prelude::*, px, relative,
@@ -46,15 +46,15 @@ impl Messages {
                     .child(
                         div()
                             .truncate()
-                            .text_size(dp(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(sp(15.))
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .line_height(relative(1.2))
                             .child(name.to_owned()),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(dp(12.))
+                            .text_size(sp(12.))
                             .text_color(solid(self.look.palette.secondary))
                             .child(detail),
                     ),
@@ -338,8 +338,8 @@ impl Messages {
             .children(counter.map(|counter| {
                 div()
                     .flex_none()
-                    .line_height(dp(input::LINE))
-                    .text_size(dp(12.))
+                    .line_height(sp(input::LINE))
+                    .text_size(sp(12.))
                     .text_color(solid(palette.secondary))
                     .child(counter)
             }));

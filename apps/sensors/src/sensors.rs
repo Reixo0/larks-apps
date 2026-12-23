@@ -13,7 +13,7 @@ use async_channel::Sender;
 use larks_look::mobile::{GROUP_HEIGHT, content_bottom, content_top, dp as dp_lp};
 use larks_look::words::fill;
 use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
-use larks_look_gpui::{backing, control_fill, dp, glass_group, island, say, solid};
+use larks_look_gpui::{weight, sp, backing, control_fill, dp, glass_group, island, say, solid};
 use gpui::{
     App, AsyncApp, Context, Div, FocusHandle, Focusable, Font, FontWeight, SharedString,
     Subscription, Task, WeakEntity, Window, actions, canvas, div, prelude::*, px, relative,
@@ -290,8 +290,8 @@ impl Sensors {
     /// The name of an island, inside it, in accent text.
     fn label(&self, label: &'static str) -> Div {
         div()
-            .text_size(dp(12.))
-            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(sp(12.))
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(solid(self.look.accent_text))
             .child(say(label).to_uppercase())
     }
@@ -299,15 +299,15 @@ impl Sensors {
     /// What a sensor reads, large.
     fn reading(&self, text: impl Into<SharedString>) -> Div {
         div()
-            .text_size(dp(26.))
+            .text_size(sp(26.))
             .line_height(relative(1.2))
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(weight(FontWeight::SEMIBOLD))
             .child(text.into())
     }
 
     fn secondary(&self, text: impl Into<SharedString>, size: f32) -> Div {
         div()
-            .text_size(dp(size))
+            .text_size(sp(size))
             .text_color(solid(self.look.palette.secondary))
             .child(text.into())
     }
@@ -544,9 +544,9 @@ impl Sensors {
                             .gap(dp(6.))
                             .child(
                                 div()
-                                    .text_size(dp(44.))
+                                    .text_size(sp(44.))
                                     .line_height(relative(1.1))
-                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .font_weight(weight(FontWeight::SEMIBOLD))
                                     .child(lux_text(lux)),
                             )
                             .child(self.secondary("lx", 20.)),
@@ -554,7 +554,7 @@ impl Sensors {
                     .child(
                         div()
                             .pb(dp(6.))
-                            .text_size(dp(17.))
+                            .text_size(sp(17.))
                             .truncate()
                             .child(say(kind_of_light(lux))),
                     ),
@@ -590,8 +590,8 @@ impl Sensors {
             .gap(dp(4.))
             .child(
                 div()
-                    .text_size(dp(17.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(sp(17.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
                     .child(say(title)),
             )
             .child(self.secondary(say(detail), 15.))
@@ -657,8 +657,8 @@ impl Sensors {
                     .child(
                         div()
                             .opacity(fade)
-                            .text_size(dp(20.))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(sp(20.))
+                            .font_weight(weight(FontWeight::SEMIBOLD))
                             .child(say("Sensors")),
                     ),
             )

@@ -33,11 +33,13 @@ mod parts;
 mod phone;
 mod power;
 mod privacy;
+mod screen_saver;
 mod scrollbar;
 mod slider;
 mod sounds;
 mod style;
 mod system;
+mod text_size;
 mod texts;
 mod theme_colors;
 pub use theme_colors::{STYLE_NAMES, STYLES};
@@ -62,7 +64,7 @@ use gpui::{
 use larks_look::mobile::{ScrollAway, bottom_inset, content_bottom};
 use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
 use larks_look_gpui::input::{Submitted, TextInput};
-use larks_look_gpui::{backing, chip, dp, say, solid};
+use larks_look_gpui::{backing, chip, dp, say, solid, sp, weight};
 
 use crate::about;
 use crate::apps;
@@ -247,7 +249,7 @@ impl Screen {
     /// the rate has a page of its own.
     fn shows_panel(&self) -> bool {
         matches!(self, Screen::Page(page)
-            if matches!(page.content, Content::Display(_)) || page.id == "display.rate")
+            if matches!(page.content, Content::Display(_)) || ["display.rate", "display.size"].contains(&page.id))
     }
 
     fn shows_mobile(&self) -> bool {
@@ -752,6 +754,8 @@ pub struct Settings {
     highlight: Option<highlight::Highlight>,
     /// The home grid picked but not applied yet: a row and its option.
     grid: Vec<(&'static str, usize)>,
+    /// Which of the text previews shows.
+    text_preview: usize,
     dialog: Option<(Dialog, Tween)>,
     /// The dialog that is fading out, if one just closed.
     closing: Option<(Dialog, Tween)>,
@@ -1065,6 +1069,7 @@ impl Settings {
             scrolls: HashMap::new(),
             highlight: None,
             grid: Vec::new(),
+            text_preview: 0,
             dialog: None,
             closing: None,
             focused: None,
@@ -1415,6 +1420,7 @@ impl Settings {
             || self.screen.is_page("apps")
             || self.screen.is_page("appdrawer.hidden")
             || self.screen.is_page("slider")
+            || self.screen.is_page("display.size")
             || self.screen.is_page("notifications.history")
         {
             self.read_apps(cx);
@@ -2163,6 +2169,8 @@ impl Render for Settings {
             .on_key_down(cx.listener(Self::verify_key))
             .bg(backing(&self.look))
             .font(self.font.clone())
+            .font_weight(weight(gpui::FontWeight::NORMAL))
+            .text_size(sp(16.))
             .line_height(gpui::relative(parts::LINE))
             .text_color(solid(self.look.palette.foreground))
             .children(leaving)

@@ -13,7 +13,7 @@ use std::time::Instant;
 use larks_look::Look;
 use larks_look::mobile::GESTURE_INSET;
 use larks_look_gpui::input::TextInput;
-use larks_look_gpui::{Icon, color, dp, icon, solid};
+use larks_look_gpui::{weight, sp, Icon, color, dp, icon, solid};
 use gpui::{
     ClickEvent, Context, DispatchPhase, Entity, FocusHandle, Focusable, FontWeight, Hsla,
     PathBuilder, Pixels, RenderImage, Stateful, Subscription, TextRun, TouchEvent, TouchId,
@@ -1382,7 +1382,7 @@ impl Markup {
                             .justify_center()
                             .when(chosen, |pill| pill.bg(solid(colors.selected)))
                             .font(face.font())
-                            .text_size(dp(20.0))
+                            .text_size(sp(20.0))
                             .text_color(solid(if chosen {
                                 colors.on_selected
                             } else {
@@ -1812,8 +1812,8 @@ impl Render for Markup {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(dp(14.0))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(sp(14.0))
+                    .font_weight(weight(FontWeight::MEDIUM))
                     .text_color(solid(colors.on_primary))
                     .child("Save"),
             )

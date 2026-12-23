@@ -15,7 +15,7 @@ use larks_look::mobile::{self, GESTURE_INSET};
 use larks_look::words::fill;
 use larks_look::{Tween, decelerate};
 use larks_look_gpui::input::TextInput;
-use larks_look_gpui::{Icon, color, dp, icon, say, solid};
+use larks_look_gpui::{Icon, color, dp, icon, say, solid, sp, weight};
 
 use super::bound::PinRequest;
 use super::dialogs::fade;
@@ -375,7 +375,7 @@ impl Settings {
             .min_h(dp(24.))
             .pt(dp(8.))
             .text_center()
-            .text_size(dp(14.))
+            .text_size(sp(14.))
             .text_color(solid(self.look.palette.error))
             .child(page_error(page.said));
         let content = div()
@@ -415,7 +415,7 @@ impl Settings {
                 .flex_none()
                 .px(dp(24.))
                 .pt(dp(if confirms { 6. } else { 18. }))
-                .text_size(dp(14.))
+                .text_size(sp(14.))
                 .child(say(said))
         });
         let head = div()
@@ -477,11 +477,11 @@ impl Settings {
                 dp(32.),
                 solid(self.look.accent_text),
             ))
-            .child(div().pt(dp(16.)).text_size(dp(24.)).child(say(title)))
+            .child(div().pt(dp(16.)).text_size(sp(24.)).child(say(title)))
             .children(said.map(|said| {
                 div()
                     .pt(dp(6.))
-                    .text_size(dp(14.))
+                    .text_size(sp(14.))
                     .text_color(solid(ink))
                     .child(say(said))
             }))
@@ -531,8 +531,8 @@ impl Settings {
             .flex()
             .items_center()
             .rounded(dp(2.))
-            .text_size(dp(14.))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(sp(14.))
+            .font_weight(weight(FontWeight::MEDIUM))
             .text_color(ink)
             .when_some(fill, |button, fill| button.px(dp(20.)).bg(fill))
             .child(say(label).to_uppercase());

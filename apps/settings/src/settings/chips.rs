@@ -7,7 +7,7 @@
 //! A picture picked for the custom image is copied to Larks's data folder,
 //! as EvolutionX copies it into Settings' own.
 
-use larks_look_gpui::{control_radius, dp, say, solid};
+use larks_look_gpui::{control_radius, dp, say, solid, sp};
 use gpui::{
     AnyElement, Context, Div, Stateful, Window, div, linear_color_stop, linear_gradient,
     prelude::*, px,
@@ -338,8 +338,8 @@ impl Settings {
             .py(px(2.))
             .flex()
             .justify_center()
-            .text_size(dp(15.))
-            .line_height(dp(15.) * 1.2);
+            .text_size(sp(15.))
+            .line_height(sp(15.) * 1.2);
         for each in &layers {
             let [tl, tr, bl, br] = each.corners;
             let mut shape = div()
@@ -400,7 +400,7 @@ impl Settings {
                     .child(
                         div()
                             .py(dp(8.))
-                            .text_size(dp(15.))
+                            .text_size(sp(15.))
                             .text_color(solid(self.look.palette.secondary))
                             .child(say(labels[ix])),
                     );
