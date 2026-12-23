@@ -56,6 +56,10 @@ pub enum Content {
     About,
     /// The storage: used and free, and what uses it.
     Storage,
+    /// Each app's size, or each game's.
+    AppSizes { games: bool },
+    /// The Bluetooth devices paired with the phone.
+    SavedDevices,
     /// Settings in sections; the camera and the microphone for every app,
     /// through the phone's privacy service, start the second.
     Privacy(&'static [Section]),
@@ -917,7 +921,7 @@ summary: "Bluetooth, pairing",
 content: Content::Settings(&[section("Other devices", &[soon("connected.usb", "USB").icon(Icon::Usb).detail("Charging this device")]),
 lead(&[link("connected.pair", "Pair new device", "bluetooth").icon(Icon::ModeAdd),
 soon("connected.timeout", "Bluetooth timeout").detail("Do not automatically turn off Bluetooth")]),
-section("Saved devices", &[link("connected.saved", "See all", "bluetooth").icon(Icon::Chevron)]),
+section("Saved devices", &[link("connected.saved", "See all", "connected.devices").icon(Icon::Chevron)]),
 lead(&[link("connected.preferences", "Connection preferences", "connected.preferences").detail("Bluetooth, NFC, printing")])]),
 },
 Page {
@@ -3114,6 +3118,36 @@ Page {
 (
 "connected",
 Page {
+id: "connected.devices",
+title: "Saved devices",
+icon: Icon::Bluetooth,
+summary: "Paired Bluetooth devices",
+content: Content::SavedDevices,
+},
+),
+(
+"storage",
+Page {
+id: "storage.apps",
+title: "Apps storage",
+icon: Icon::Apps,
+summary: "What each app takes",
+content: Content::AppSizes { games: false },
+},
+),
+(
+"storage",
+Page {
+id: "storage.games",
+title: "Games",
+icon: Icon::StorageGames,
+summary: "What each game takes",
+content: Content::AppSizes { games: true },
+},
+),
+(
+"connected",
+Page {
 id: "connected.preferences",
 title: "Connection preferences",
 icon: Icon::Bluetooth,
@@ -3810,6 +3844,8 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Gaming
             | Content::About
             | Content::Storage
+            | Content::AppSizes { .. }
+            | Content::SavedDevices
             | Content::Unavailable => &[],
         };
         sections

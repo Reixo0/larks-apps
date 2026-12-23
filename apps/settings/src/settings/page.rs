@@ -576,9 +576,18 @@ impl Settings {
         if !live {
             return slider;
         }
+        slider.child(Self::sliding_area(key, cx, slide))
+    }
+
+    /// What makes the track it lies over a slider: a touch or drag on it
+    /// moves the level.
+    pub(super) fn sliding_area(
+        key: &'static str,
+        cx: &mut Context<Self>,
+        slide: OnSlide,
+    ) -> impl IntoElement + use<> {
         let view = cx.weak_entity();
-        slider.child(
-            canvas(
+        canvas(
                 |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 move |bounds, hitbox, window, _| {
                     let pad = dp(GRIP / 2.);
@@ -650,8 +659,7 @@ impl Settings {
                 },
             )
             .absolute()
-            .inset_0(),
-        )
+            .inset_0()
     }
 
     /// The options side by side, the picked one in the accent.

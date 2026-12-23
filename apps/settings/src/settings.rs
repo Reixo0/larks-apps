@@ -31,6 +31,7 @@ mod parts;
 mod phone;
 mod power;
 mod privacy;
+mod scrollbar;
 mod slider;
 mod sounds;
 mod system;
@@ -66,6 +67,8 @@ use crate::clock;
 use crate::larks;
 use crate::fingerprint;
 use crate::mobile;
+use crate::recents;
+use crate::sizes;
 use crate::values::Values;
 use crate::wallpaper;
 use crate::wifi;
@@ -124,6 +127,10 @@ enum Screen {
     AndroidApp {
         package: SharedString,
     },
+    /// What one Linux app takes on the storage, by its desktop entry.
+    AppStorage {
+        id: SharedString,
+    },
     /// The lights' effects for events, from the Lights page.
     LightEffects,
     /// Virtual DualSense controller emulator settings, from Game Mode.
@@ -160,7 +167,8 @@ impl PartialEq for Screen {
             | (Screen::VirtualDualSense, Screen::VirtualDualSense)
             | (Screen::ButtonRemapper, Screen::ButtonRemapper)
             | (Screen::AddKeyboard, Screen::AddKeyboard) => true,
-            (Screen::KeyboardLanguage { id: a }, Screen::KeyboardLanguage { id: b })
+            (Screen::AppStorage { id: a }, Screen::AppStorage { id: b })
+            | (Screen::KeyboardLanguage { id: a }, Screen::KeyboardLanguage { id: b })
             | (Screen::AddLanguage { id: a }, Screen::AddLanguage { id: b }) => a == b,
             (Screen::WallpaperFiles { monitor: a }, Screen::WallpaperFiles { monitor: b }) => {
                 a == b
@@ -196,6 +204,7 @@ impl Screen {
             Screen::Fingers => "fingers",
             Screen::Zones => "zones",
             Screen::AndroidApp { .. } => "android-app",
+            Screen::AppStorage { .. } => "app-storage",
             Screen::LightEffects => "light-effects",
             Screen::VirtualDualSense => "virtual-dualsense",
             Screen::ButtonRemapper => "button-remapper",
@@ -402,6 +411,8 @@ enum Dialog {
         picked: usize,
         pick: OnPick,
     },
+    /// The panel's brightness, over the top of the page as Android has it.
+    Brightness,
     /// EvolutionX's clock background chips, each shown with the time on
     /// it; the picked one outlined.
     Chips {
@@ -614,6 +625,8 @@ struct Storage {
     used: Option<(u64, u64)>,
     /// Bytes in the home folder, once counted.
     home: Option<about::HomeUse>,
+    /// What each app takes, the largest first, once counted.
+    apps: Option<Vec<sizes::AppSize>>,
     /// Counting them.
     counting: Option<Task<()>>,
 }
@@ -622,6 +635,8 @@ struct Storage {
 #[derive(Default)]
 struct Installed {
     apps: Vec<apps::App>,
+    /// The ones opened last, the latest first.
+    recent: Vec<recents::Recent>,
     /// LarksDroid starts with the session.
     larksdroid: bool,
 }
@@ -679,6 +694,8 @@ pub struct Settings {
     /// Each screen's scroll position, by `Screen::key`. A page opened afresh
     /// starts at its top; one gone back to is where it was left.
     scrolls: HashMap<&'static str, ScrollHandle>,
+    /// The bar that shows how far a page is scrolled.
+    scrollbar: scrollbar::Scrollbar,
     /// The section Settings was opened at.
     highlight: Option<highlight::Highlight>,
     /// The home grid picked but not applied yet: a row and its option.
@@ -922,6 +939,7 @@ impl Settings {
             search,
             searching: false,
             top_away: ScrollAway::default(),
+            scrollbar: scrollbar::Scrollbar::default(),
             scrolls: HashMap::new(),
             highlight: None,
             grid: Vec::new(),
@@ -1238,8 +1256,15 @@ impl Settings {
         self.follow_home(cx);
         self.follow_traffic(cx);
         self.follow_android(cx);
-        if self.screen.is_page("storage") {
+        if ["storage", "storage.apps", "storage.games"]
+            .iter()
+            .any(|page| self.screen.is_page(page))
+            || matches!(self.screen, Screen::AppStorage { .. })
+        {
             self.read_storage(cx);
+        }
+        if self.screen.is_page("apps") {
+            self.installed.recent = recents::read();
         }
         if self.screen.is_page("keyboard.languages")
             || self.screen.is_page("keyboard")
@@ -1251,6 +1276,7 @@ impl Settings {
             self.read_languages(cx);
         }
         if self.screen.is_page("apps.all")
+            || self.screen.is_page("apps")
             || self.screen.is_page("appdrawer.hidden")
             || self.screen.is_page("slider")
             || self.screen.is_page("notifications.history")
@@ -1454,6 +1480,9 @@ impl Settings {
             Screen::AndroidApp { .. } => {
                 catalog::page("android").map_or(Screen::Home, Screen::Page)
             }
+            Screen::AppStorage { .. } => {
+                catalog::page("storage.apps").map_or(Screen::Home, Screen::Page)
+            }
             Screen::Page(page) => catalog::parent(page.id).map_or(Screen::Home, Screen::Page),
             Screen::Home => Screen::Home,
         }
@@ -1585,6 +1614,7 @@ impl Settings {
         ];
         self.arrival.running(now)
             || self.style_animating(now)
+            || self.scrollbar.showing(now)
             || self.lights.animating(now)
             || self.slider.animating(now)
             || self.gaming.animating(now)
@@ -1594,7 +1624,12 @@ impl Settings {
 
     /// How far the screen is dimmed behind a dialog, 0 to 1.
     fn dim(&self, now: Instant) -> f32 {
-        self.dialog.as_ref().map_or(0.0, |(_, shown)| {
+        // The page stays bright under the brightness, which would mislead.
+        let dialog = self
+            .dialog
+            .as_ref()
+            .filter(|(dialog, _)| !matches!(dialog, Dialog::Brightness));
+        dialog.map_or(0.0, |(_, shown)| {
             shown.segment(0, motion::DIM).progress(now)
         })
     }
@@ -1642,6 +1677,9 @@ impl Settings {
                     if page.id == "tethering" {
                         parts.insert(0, self.intro(TETHERING));
                     }
+                    if page.id == "apps" {
+                        self.recent_apps(&mut parts, layer, cx);
+                    }
                     if page.id == "connected"
                         && let Some(name) = self.phone_name()
                     {
@@ -1666,7 +1704,9 @@ impl Settings {
                 Content::Gaming => self.gaming_page(layer, cx),
                 Content::Privacy(sections) => self.privacy_page(sections, layer, cx),
                 Content::About => self.about_page(layer, cx),
-                Content::Storage => self.storage_page(),
+                Content::Storage => self.storage_page(layer, cx),
+                Content::AppSizes { games } => self.app_sizes_page(games, layer, cx),
+                Content::SavedDevices => self.saved_devices_page(layer, cx),
                 Content::Drawer(sections) => self.drawer_page(sections, layer, cx),
                 Content::Apps(sections) => self.apps_page(sections, layer, cx),
                 Content::History(sections) => self.history_page(sections, layer, cx),
@@ -1689,6 +1729,7 @@ impl Settings {
             Screen::Fingers => self.fingers_screen(layer, cx),
             Screen::Zones => self.zones_screen(layer, cx),
             Screen::AndroidApp { package } => self.android_app_screen(package, layer, cx),
+            Screen::AppStorage { id } => self.app_storage_screen(id),
             Screen::LightEffects => self.light_effects_screen(layer, cx),
             Screen::VirtualDualSense => self.virtual_dualsense_screen(layer, cx),
             Screen::ButtonRemapper => self.button_remapper_screen(layer, cx),
@@ -1754,6 +1795,7 @@ impl Settings {
             );
         if layer.live() {
             layer_div = layer_div
+                .children(self.scroll_thumb(height, now))
                 .child(self.bottom_zone(now, cx))
                 .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx)));
         }
@@ -1778,6 +1820,7 @@ impl Settings {
         let dialog = self
             .dialog
             .as_ref()
+            .filter(|(dialog, _)| !matches!(dialog, Dialog::Brightness))
             .map(|(dialog, shown)| self.dialog_island(dialog, *shown, now, cx));
         let adding = match (&self.screen, &dialog) {
             (Screen::AddLanguage { id }, None) => Some(self.add_language_bar(id, cx)),
@@ -1890,6 +1933,7 @@ impl Settings {
                 self.language_name(id).into()
             }
             Screen::AddKeyboard => "Add keyboard".into(),
+            Screen::AppStorage { .. } => "Storage".into(),
             Screen::AndroidApp { package } => self
                 .android_app(package)
                 .map(|app| app.name.clone().into())
@@ -1914,10 +1958,11 @@ impl Render for Settings {
             (f32::from(viewport.width) * self.scale).round() as u32,
             (f32::from(viewport.height) * self.scale).round() as u32,
         );
+        self.follow_scroll();
+        self.follow_scrollbar(now);
         if self.animating(now) {
             window.request_animation_frame();
         }
-        self.follow_scroll();
         // Colours not applied yet tint their own page only.
         let kept_look = (self.screen == Screen::Colors)
             .then(|| self.colors_preview())
@@ -1945,6 +1990,7 @@ impl Render for Settings {
             .children(leaving)
             .child(shown)
             .child(self.top_group(width, now, cx))
+            .children(self.brightness_popup(now, cx))
             .children(self.sensor_ring(window.viewport_size()))
             .children(self.gaming_toast());
         if let Some(look) = kept_look {

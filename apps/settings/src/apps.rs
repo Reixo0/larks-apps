@@ -16,6 +16,14 @@ pub struct App {
     /// The file name of the program it runs: "firefox". Privacy knows the
     /// apps that used the microphone or camera by it.
     pub binary: Option<String>,
+    /// Its desktop entry.
+    pub entry: PathBuf,
+    /// The program it runs, where the entry says it in full.
+    pub program: Option<PathBuf>,
+    /// Steam's number for it, for a game Steam starts.
+    pub steam: Option<String>,
+    /// The entry lists it as a game.
+    pub game: bool,
     /// For an Android app LarksDroid put in the launcher: its package and
     /// launcher activity.
     pub android: Option<Android>,
@@ -123,6 +131,15 @@ fn entry(id: &str, path: &Path, dirs: &[PathBuf]) -> Option<App> {
         id: id.to_owned(),
         name: (*name).to_owned(),
         binary: fields.get("Exec").and_then(|exec| binary(exec)),
+        entry: path.to_owned(),
+        program: fields.get("Exec").and_then(|exec| program(exec)),
+        steam: fields
+            .get("Exec")
+            .and_then(|exec| exec.split_once("steam://rungameid/"))
+            .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect()),
+        game: fields
+            .get("Categories")
+            .is_some_and(|list| list.split(';').any(|each| each == "Game")),
         icon: fields
             .get("Icon")
             .filter(|icon| !icon.is_empty())
@@ -137,6 +154,16 @@ fn entry(id: &str, path: &Path, dirs: &[PathBuf]) -> Option<App> {
                     .map(|component| (*component).to_owned()),
             }),
     })
+}
+
+/// The program an `Exec` line names by its whole path, which may be quoted.
+fn program(exec: &str) -> Option<PathBuf> {
+    let exec = exec.trim().trim_start_matches("env ");
+    let path = match exec.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => exec.split_whitespace().find(|word| !word.contains('='))?,
+    };
+    path.starts_with('/').then(|| PathBuf::from(path))
 }
 
 /// The file name of the program an `Exec` line runs, past `env` and its

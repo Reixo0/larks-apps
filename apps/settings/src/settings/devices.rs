@@ -124,6 +124,25 @@ impl Settings {
         parts
     }
 
+    /// The paired devices, connected or not. Empty without any, as Android's.
+    pub(super) fn saved_devices_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+        let bt = &self.bluetooth;
+        if !bt.read {
+            return Vec::new();
+        }
+        let on = bt.state.adapter.as_ref().is_some_and(|adapter| adapter.powered);
+        if !on {
+            return vec![self.chip_row("Turn on Bluetooth to see your devices")];
+        }
+        let paired: Vec<_> = bt.state.devices.iter().filter(|device| device.paired).collect();
+        if paired.is_empty() {
+            return vec![self.chip_row("No saved devices")];
+        }
+        vec![self.rows_island(paired.into_iter(), |device, ends| {
+            self.paired_row(device, ends, layer.live(), cx)
+        })]
+    }
+
     /// How a device stands, under its name.
     fn device_status(&self, device: &Device) -> SharedString {
         let bt = &self.bluetooth;

@@ -17,7 +17,7 @@ use super::page::FAINT;
 use super::parts::{ROW_FOOT, ROW_GAP, ROW_HEIGHT, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog::{self, Item, Section};
-use crate::{about, apps, clock, language, larks, larksdroid};
+use crate::{about, apps, clock, language, larks, larksdroid, recents, sizes};
 
 /// An app's icon in the installed apps, in dp.
 pub(super) const APP_ICON: f32 = 36.0;
@@ -75,9 +75,10 @@ impl Settings {
             return;
         }
         self.storage.counting = Some(cx.spawn(async move |this, cx| {
-            let home = cx.background_spawn(async { about::home_used() }).await;
+            let (home, apps) = cx.background_spawn(async { sizes::read() }).await;
             let _ = this.update(cx, |view, cx| {
                 view.storage.home = Some(home);
+                view.storage.apps = Some(apps);
                 view.storage.counting = None;
                 cx.notify();
             });
@@ -531,16 +532,26 @@ impl Settings {
     }
 
     /// How full the storage is, then what fills it, as Android sorts it.
-    pub(super) fn storage_page(&self) -> Vec<Div> {
+    pub(super) fn storage_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
         let Some((used, all)) = self.storage.used else {
             return Vec::new();
         };
-        let home = self.storage.home;
+        let home = self.storage.home.as_ref();
+        let apps = self.storage.apps.as_deref();
+        let sum = |games: bool| {
+            apps.map(|apps| {
+                let of = apps.iter().filter(|size| size.game() == games);
+                of.map(sizes::AppSize::all).sum::<u64>()
+            })
+        };
+        let outside: u64 = apps.into_iter().flatten().map(|size| size.outside).sum();
         let size = |bytes: Option<u64>| {
             SharedString::from(bytes.map_or_else(|| tr("Counting…").to_owned(), about::bytes))
         };
         let kinds = [
+            (Icon::Apps, "Apps", sum(false)),
             (Icon::StorageOther, "Other", home.map(|home| home.other)),
+            (Icon::StorageGames, "Games", sum(true)),
             (Icon::StorageVideos, "Videos", home.map(|home| home.videos)),
             (Icon::StorageImages, "Images", home.map(|home| home.images)),
             (Icon::StorageDocuments, "Documents", home.map(|home| home.documents)),
@@ -549,15 +560,26 @@ impl Settings {
             (
                 Icon::StorageSystem,
                 "System",
-                home.map(|home| used.saturating_sub(home.all())),
+                home.map(|home| used.saturating_sub(home.all() + outside)),
             ),
         ];
         let count = kinds.len();
         let rows = kinds.into_iter().enumerate().map(|(ix, (glyph, title, bytes))| {
-            let ends = (false, ix + 1 == count);
+            let ends = (ix == 0, ix + 1 == count);
             let share = bytes.map_or(0.0, |bytes| bytes as f32 / all as f32);
-            self.kind_row(title, glyph, size(bytes), share, ends)
+            let row = self.kind_row(title, glyph, size(bytes), share, ends);
+            let page = match title {
+                "Apps" => "storage.apps",
+                "Games" => "storage.games",
+                _ => return row,
+            };
+            self.live(row, layer.live(), cx, move |this, window, cx| {
+                if let Some(page) = catalog::page(page) {
+                    this.open(Screen::Page(page), window, cx)
+                }
+            })
         });
+        let kinds = self.cards().children(rows);
         // Android's pill to its Files app; ours cannot free space yet.
         let free = self
             .row(
@@ -572,13 +594,7 @@ impl Settings {
         vec![
             self.storage_island(used, all),
             div().opacity(FAINT).child(free),
-            self.cards()
-                .child(self.faint(
-                    "storage.apps",
-                    self.kind_row("Apps", Icon::Apps, "".into(), 0.0, (true, false)),
-                    (true, false),
-                ))
-                .children(rows),
+            kinds,
         ]
     }
 
@@ -628,6 +644,161 @@ impl Settings {
                 .replace("{all}", &about::bytes(all))
                 .into(),
         )
+    }
+
+    /// The apps, or the games, by what they take, the largest first.
+    pub(super) fn app_sizes_page(
+        &self,
+        games: bool,
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
+        let Some(sizes) = &self.storage.apps else {
+            return vec![self.chip_row("Counting…")];
+        };
+        let sizes: Vec<_> = sizes.iter().filter(|size| size.game() == games).collect();
+        if sizes.is_empty() {
+            return vec![self.chip_row(if games { "No games" } else { "No apps" })];
+        }
+        // Android's list has no cards.
+        vec![div().flex().flex_col().children(sizes.into_iter().map(|size| {
+            let row = div()
+                .id(SharedString::from(size.app.id.clone()))
+                .flex()
+                .items_center()
+                .gap(dp(18.))
+                .px(dp(2.))
+                .min_h(dp(ROW_HEIGHT))
+                .child(self.app_picture(&size.app, 32.))
+                .child(self.text_column(
+                    size.app.name.clone(),
+                    Some(about::bytes(size.all()).into()),
+                ));
+            let app = size.app.clone();
+            self.live(row, layer.live(), cx, move |this, window, cx| {
+                this.open_app_storage(&app, window, cx)
+            })
+        }))]
+    }
+
+    /// An Android app's page has its storage and what clears it; a Linux
+    /// app's says what it takes.
+    fn open_app_storage(&mut self, app: &apps::App, window: &mut Window, cx: &mut Context<Self>) {
+        let screen = match &app.android {
+            Some(android) => Screen::AndroidApp {
+                package: android.package.clone().into(),
+            },
+            None => Screen::AppStorage {
+                id: app.id.clone().into(),
+            },
+        };
+        self.open_aside(screen, window, cx);
+    }
+
+    /// What one Linux app takes.
+    pub(super) fn app_storage_screen(&self, id: &str) -> Vec<Div> {
+        let Some(sizes) = &self.storage.apps else {
+            return vec![self.chip_row("Counting…")];
+        };
+        let Some(size) = sizes.iter().find(|size| size.app.id == id) else {
+            return vec![self.chip_row("The size of this app is not known")];
+        };
+        let hero = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(dp(10.))
+            .pt(dp(8.))
+            .pb(dp(16.))
+            .child(self.app_picture(&size.app, 56.))
+            .child(
+                div()
+                    .text_size(dp(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(size.app.name.clone()),
+            );
+        let rows = [
+            ("App size", size.code),
+            ("User data", size.data),
+            ("Total", size.all()),
+        ];
+        vec![
+            hero,
+            self.rows_island(rows.into_iter(), |(title, bytes), ends| {
+                self.row(title, None, title, None, ends)
+                    .child(self.value(about::bytes(bytes)))
+            }),
+        ]
+    }
+
+    /// Puts the apps opened last over the Apps page's settings, in place of
+    /// its first section, whose link ends them.
+    pub(super) fn recent_apps(&self, parts: &mut Vec<Div>, layer: Layer, cx: &mut Context<Self>) {
+        let installed = &self.installed.apps;
+        let recent: Vec<_> = self
+            .installed
+            .recent
+            .iter()
+            .filter(|recent| recent.id != OWN)
+            .filter_map(|recent| {
+                let app = installed.iter().find(|app| app.id == recent.id)?;
+                Some((app, recent.at))
+            })
+            .take(RECENT_APPS)
+            .collect();
+        if recent.is_empty() || parts.is_empty() {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64);
+        let rows = recent.into_iter().enumerate().map(|(ix, (app, at))| {
+            let said = at.map(|at| {
+                let (count, said) = recents::ago(at, now);
+                SharedString::from(fill(said, &[("count", &count.to_string())]))
+            });
+            let row = self
+                .card(div().id(SharedString::from(app.id.clone())), (ix == 0, false))
+                .flex()
+                .items_center()
+                .gap(dp(ROW_GAP))
+                .px(dp(ROW_PAD))
+                .py(dp(ROW_FOOT))
+                .min_h(dp(ROW_HEIGHT))
+                .child(self.app_picture(app, APP_ICON))
+                .child(self.text_column(app.name.clone(), said));
+            let app = app.clone();
+            self.live(row, layer.live(), cx, move |this, window, cx| {
+                this.open_app_storage(&app, window, cx)
+            })
+        });
+        let rows: Vec<_> = rows.collect();
+        let all = self
+            .card(div().id("apps.all"), (false, true))
+            .flex()
+            .items_center()
+            .gap(dp(ROW_GAP))
+            .px(dp(ROW_PAD))
+            .min_h(dp(ROW_HEIGHT))
+            .child(
+                div()
+                    .flex_none()
+                    .w(dp(APP_ICON))
+                    .flex()
+                    .justify_center()
+                    .child(self.chevron()),
+            )
+            .child(self.text_column(
+                fill("See all {count} apps", &[("count", &installed.len().to_string())]),
+                None,
+            ));
+        let all = self.live(all, layer.live(), cx, |this, window, cx| {
+            if let Some(page) = catalog::page("apps.all") {
+                this.open(Screen::Page(page), window, cx)
+            }
+        });
+        parts[0] = self.cards().children(rows).child(all);
+        parts.insert(0, self.first_title("Recently opened apps"));
     }
 
     /// The Apps page: its settings, then the apps installed.
@@ -681,14 +852,19 @@ impl Settings {
         parts
     }
 
-    pub(super) fn app_row(&self, app: &apps::App, ends: (bool, bool)) -> Stateful<Div> {
+    /// An app's icon, `size` dp across.
+    fn app_picture(&self, app: &apps::App, size: f32) -> Div {
         let picture = match &app.icon {
             Some(path) => img(path.clone())
                 .size_full()
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
-            None => self.tile(Icon::Apps, APP_ICON).into_any_element(),
+            None => self.tile(Icon::Apps, size).into_any_element(),
         };
+        div().flex_none().size(dp(size)).child(picture)
+    }
+
+    pub(super) fn app_row(&self, app: &apps::App, ends: (bool, bool)) -> Stateful<Div> {
         self.card(div().id(SharedString::from(app.id.clone())), ends)
             .flex()
             .items_center()
@@ -696,10 +872,15 @@ impl Settings {
             .px(dp(ROW_PAD))
             .py(dp(ROW_FOOT))
             .min_h(dp(ROW_HEIGHT))
-            .child(div().flex_none().size(dp(APP_ICON)).child(picture))
+            .child(self.app_picture(app, APP_ICON))
             .child(div().flex_1().min_w_0().truncate().child(app.name.clone()))
     }
 }
+
+/// How many of the apps opened last the Apps page has.
+const RECENT_APPS: usize = 4;
+/// Settings itself, which Android leaves out of them too.
+const OWN: &str = "org.larks.Settings.desktop";
 
 /// The ids of the apps the drawer leaves out.
 const HIDDEN: &str = "home.drawer.hiddenApps";

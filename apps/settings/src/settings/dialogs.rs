@@ -58,6 +58,8 @@ impl Settings {
             // A list in the dialog scrolls; the page behind it does not.
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation());
         match dialog {
+            // Its own place, at the top: `brightness_popup`.
+            Dialog::Brightness => island,
             Dialog::Pick {
                 title,
                 options,
@@ -564,7 +566,10 @@ impl Settings {
         };
         let password = self.password.read(cx).text().to_owned();
         match dialog {
-            Dialog::Pick { .. } | Dialog::Chips { .. } | Dialog::PickMany { .. } => {}
+            Dialog::Brightness
+            | Dialog::Pick { .. }
+            | Dialog::Chips { .. }
+            | Dialog::PickMany { .. } => {}
             Dialog::Confirm { confirm, .. } => {
                 self.dismiss(window, cx);
                 confirm(self, window, cx);

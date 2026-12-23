@@ -59,6 +59,7 @@ impl Settings {
                 Content::Battery(_) => self.battery_summary(),
                 Content::About => self.about_summary(),
                 Content::Storage => self.storage_summary(),
+                Content::AppSizes { .. } | Content::SavedDevices => None,
                 Content::Android(_) => Some(self.android_summary()),
                 Content::Monitor(_) => self.monitor_summary(),
                 Content::Gaming => self.gaming_summary(),

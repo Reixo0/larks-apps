@@ -2,6 +2,8 @@
 //! opens. The phone's number and Bluetooth address come from dmail and
 //! BlueZ, which Settings follows anyway; Larks's version from larksd.
 
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use larks_look::words::fill;
 use std::path::Path;
 use std::time::Duration;
@@ -133,7 +135,7 @@ pub fn storage(path: &str) -> Option<(u64, u64)> {
 }
 
 /// Bytes in the home folder, by what the files are.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HomeUse {
     pub videos: u64,
     pub images: u64,
@@ -141,11 +143,32 @@ pub struct HomeUse {
     pub audio: u64,
     pub bin: u64,
     pub other: u64,
+    /// Bytes that belong to an app, whatever the files are, by what
+    /// `owner` calls it, or by the path of its program.
+    pub apps: HashMap<String, u64>,
+}
+
+/// Whose folder `inside`, a path inside the home folder, is: a Flatpak's,
+/// Steam's or one game's. What is in it is the app's too.
+fn owner(inside: &std::path::Path) -> Option<String> {
+    let parts: Vec<_> = inside.iter().filter_map(|part| part.to_str()).collect();
+    match parts.as_slice() {
+        [".var", "app", id] => Some(format!("flatpak/{id}")),
+        [".local", "share", "Steam"] => Some("steam".to_owned()),
+        [".local", "share", "Steam", "steamapps", "common", folder] => {
+            Some(format!("steam/{folder}"))
+        }
+        [".local", "share", "Steam", "steamapps", "compatdata" | "shadercache", id] => {
+            Some(format!("steam-data/{id}"))
+        }
+        _ => None,
+    }
 }
 
 impl HomeUse {
     pub fn all(&self) -> u64 {
         self.videos + self.images + self.documents + self.audio + self.bin + self.other
+            + self.apps.values().sum::<u64>()
     }
 
     fn of(&mut self, file: &std::path::Path) -> &mut u64 {
@@ -170,7 +193,8 @@ impl HomeUse {
 /// What the files in the home folder take on its file system, as `du`
 /// counts them: links are not followed, other file systems mounted inside
 /// are left out. Takes a while on a full phone.
-pub fn home_used() -> HomeUse {
+/// The files in `programs` are apps of their own.
+pub fn home_used(programs: &HashSet<PathBuf>) -> HomeUse {
     use std::os::unix::fs::MetadataExt;
     let mut used = HomeUse::default();
     let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
@@ -180,8 +204,8 @@ pub fn home_used() -> HomeUse {
         return used;
     };
     let bin = home.join(".local/share/Trash");
-    let mut folders = vec![home];
-    while let Some(folder) = folders.pop() {
+    let mut folders = vec![(home.clone(), None::<String>)];
+    while let Some((folder, of)) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else {
             continue;
         };
@@ -195,7 +219,16 @@ pub fn home_used() -> HomeUse {
             }
             let path = entry.path();
             let bytes = meta.blocks() * 512;
-            if binned {
+            let whose = if meta.is_dir() {
+                path.strip_prefix(&home).ok().and_then(owner).or_else(|| of.clone())
+            } else if programs.contains(&path) {
+                Some(path.to_string_lossy().into_owned())
+            } else {
+                of.clone()
+            };
+            if let Some(app) = &whose {
+                *used.apps.entry(app.clone()).or_default() += bytes;
+            } else if binned {
                 used.bin += bytes;
             } else if meta.is_dir() {
                 used.other += bytes;
@@ -203,7 +236,7 @@ pub fn home_used() -> HomeUse {
                 *used.of(&path) += bytes;
             }
             if meta.is_dir() {
-                folders.push(path);
+                folders.push((path, whose));
             }
         }
     }
@@ -355,5 +388,29 @@ mod tests {
     #[ignore]
     fn reads_facts() {
         println!("{:#?}", read());
+    }
+}
+
+#[cfg(test)]
+mod use_tests {
+    use super::owner;
+    use std::path::Path;
+
+    #[test]
+    fn app_folders_belong_to_their_app() {
+        let of = |path: &str| owner(Path::new(path));
+        assert_eq!(of(".var/app/org.a.B").as_deref(), Some("flatpak/org.a.B"));
+        assert_eq!(of(".local/share/Steam").as_deref(), Some("steam"));
+        assert_eq!(
+            of(".local/share/Steam/steamapps/common/Deadlock").as_deref(),
+            Some("steam/Deadlock")
+        );
+        assert_eq!(
+            of(".local/share/Steam/steamapps/compatdata/12").as_deref(),
+            Some("steam-data/12")
+        );
+        assert_eq!(of("Pictures"), None);
+        // Deeper folders take their parent's.
+        assert_eq!(of(".var/app/org.a.B/data"), None);
     }
 }

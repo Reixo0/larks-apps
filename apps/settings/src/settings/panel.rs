@@ -5,9 +5,11 @@
 
 use larks_look::words::fill;
 use std::rc::Rc;
+use std::time::Instant;
 
-use larks_look_gpui::Icon;
-use gpui::{Context, Div, SharedString, Window, prelude::*};
+use larks_look::{INSET, decelerate, motion};
+use larks_look_gpui::{Icon, dp, icon, solid};
+use gpui::{Context, Div, SharedString, Window, div, prelude::*, px, relative};
 
 use super::{Dialog, Layer, Settings};
 use crate::catalog::Section;
@@ -15,6 +17,11 @@ use crate::larks::{self, Output};
 
 /// The slider's key while the finger holds it.
 const BRIGHTNESS: &str = "display.brightness";
+/// Whether the light sensor moves it.
+const ADAPTIVE: &str = "display.adaptiveBrightness";
+/// The pop-up's slider: how high its track and its grip are, in dp.
+const LEVEL_TRACK: f32 = 40.0;
+const LEVEL_GRIP: f32 = 51.0;
 /// Seconds the idle screen may stay on; None for always.
 const SCREEN_OFF: [Option<u32>; 8] = [
     Some(15),
@@ -54,17 +61,16 @@ impl Settings {
         let mut parts = vec![self.first_title("Brightness")];
         let mut cards = self.cards();
         if let Some(level) = display.brightness {
-            cards = cards.child(self.level_row(
+            let row = self.row(
                 BRIGHTNESS,
                 None,
                 "Brightness level",
-                None,
-                level,
-                live,
+                Some(format!("{}%", (level * 100.0).round()).into()),
                 (true, false),
-                cx,
-                Rc::new(|this, level, _, cx| this.set_brightness(level, cx)),
-            ));
+            );
+            cards = cards.child(self.live(row, live, cx, |this, _, cx| {
+                this.show(Dialog::Brightness, cx)
+            }));
         }
 
         // The slider's own section goes on under it.
@@ -82,6 +88,128 @@ impl Settings {
         parts.push(cards);
         parts.extend(self.sections(rest, false, layer, cx));
         parts
+    }
+
+    /// The brightness over the top of the page: the slider, with a sun in it,
+    /// and the switch of adaptive brightness.
+    pub(super) fn brightness_popup(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
+        let (_, shown) = self
+            .dialog
+            .as_ref()
+            .filter(|(dialog, _)| matches!(dialog, Dialog::Brightness))?;
+        let level = self.larks.brightness?;
+        let appear = decelerate(shown.segment(0, motion::DIM).progress(now));
+        let palette = &self.look.palette;
+        let adaptive = self
+            .kept(ADAPTIVE)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let (accent, rest) = (solid(self.look.accent), solid(palette.canvas));
+        let (outer, inner) = (dp(12.), dp(2.));
+        // Over the level once it is under the sun, so it takes its colour.
+        let ink = if level > 0.93 { self.look.on_accent } else { palette.foreground };
+        let track = div()
+            .relative()
+            .flex_1()
+            .h(dp(LEVEL_GRIP))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(dp(2.))
+                    .right(dp(2.))
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(dp((LEVEL_GRIP - LEVEL_TRACK) / 2.))
+                            .h(dp(LEVEL_TRACK))
+                            .w(relative(level))
+                            .pr(dp(8.))
+                            .child(div().size_full().rounded_l(outer).rounded_r(inner).bg(accent)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(relative(level))
+                            .right_0()
+                            .top(dp((LEVEL_GRIP - LEVEL_TRACK) / 2.))
+                            .h(dp(LEVEL_TRACK))
+                            .pl(dp(8.))
+                            .child(div().size_full().rounded_l(inner).rounded_r(outer).bg(rest)),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(relative(level))
+                            .ml(-dp(2.))
+                            .top_0()
+                            .w(dp(4.))
+                            .h_full()
+                            .rounded_full()
+                            .bg(accent),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(dp(8.))
+                    .top(dp((LEVEL_GRIP - 24.) / 2.))
+                    .child(icon(Icon::BrightnessMedium, dp(24.), solid(ink))),
+            )
+            .child(Self::sliding_area(
+                BRIGHTNESS,
+                cx,
+                Rc::new(|this, level, _, cx| this.set_brightness(level, cx)),
+            ));
+        let (fill, mark, glyph) = if adaptive {
+            (accent, self.look.on_accent, Icon::BrightnessAuto)
+        } else {
+            (rest, palette.foreground, Icon::BrightnessManual)
+        };
+        let switch = div()
+            .id("brightness-auto")
+            .flex_none()
+            .size(dp(LEVEL_GRIP))
+            .rounded_full()
+            .bg(fill)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(glyph, dp(24.), solid(mark)));
+        let switch = self.pressable(switch, cx, move |this, _, cx| {
+            this.change(
+                "Adaptive brightness",
+                move |document| larks::put(document, ADAPTIVE, serde_json::json!(!adaptive)),
+                cx,
+            )
+        });
+        Some(
+            div()
+                .absolute()
+                .top(px(INSET))
+                .left(dp(6.))
+                .right(dp(6.))
+                .opacity(appear)
+                .child(
+                    div()
+                        .id("brightness")
+                        .occlude()
+                        .h(dp(64.))
+                        .rounded_full()
+                        .pl(dp(11.))
+                        .pr(dp(10.))
+                        .flex()
+                        .items_center()
+                        .gap(dp(11.))
+                        // Android's surface here has some of the accent in it.
+                        .bg(rest.blend(accent.opacity(0.13)))
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(track)
+                        .child(switch),
+                ),
+        )
     }
 
     /// The screen's timeout as its row says it.

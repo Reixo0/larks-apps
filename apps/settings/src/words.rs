@@ -983,6 +983,22 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Use Dark theme", "使用深色主题"),
     ("Standard", "标准"),
     ("Expanded", "扩展"),
+    ("Saved devices", "已保存的设备"),
+    ("No saved devices", "没有已保存的设备"),
+    ("Turn on Bluetooth to see your devices", "打开蓝牙即可查看你的设备"),
+    ("Apps storage", "应用存储"),
+    ("No games", "没有游戏"),
+    ("App size", "应用大小"),
+    ("User data", "用户数据"),
+    ("Total", "总计"),
+    ("Recently opened apps", "最近打开的应用"),
+    ("See all {count} apps", "查看全部 {count} 个应用"),
+    ("1 minute ago", "1 分钟前"),
+    ("{count} minutes ago", "{count} 分钟前"),
+    ("1 hour ago", "1 小时前"),
+    ("{count} hours ago", "{count} 小时前"),
+    ("1 day ago", "1 天前"),
+    ("{count} days ago", "{count} 天前"),
 ];
 
 #[cfg(test)]
