@@ -1145,8 +1145,8 @@ item("display.dim", "Extra dim", Kind::Opens).detail("Dim screen beyond the mini
 section("Lock display", &[link("display.lockscreen", "Lock screen", "lockdisplay").detail("Shortcuts, notifications, when to show"),
 item("display.aod", "Always-on display", Kind::Opens).detail("Show time, date and notifications while the screen is off"),
 item("display.timeout", "Screen timeout", Kind::Opens).from(Source::Own),
-soon_switch("display.wakeguard", "Prevent accidental wake-up", false).detail("Check the proximity sensor prior to waking up screen"),
-soon_switch("display.facedown", "Face down detection", false).detail("Turn off screen after a short period when device is flipped over")]),
+item("display.wakeguard", "Prevent accidental wake-up", Kind::Toggle(false)).detail("Check the proximity sensor prior to waking up screen").larks("display.preventAccidentalWake"),
+item("display.facedown", "Face down detection", Kind::Toggle(true)).detail("Turn off screen after a short period when device is flipped over").larks("display.faceDownDetection")]),
 section("Appearance", &[item("display.dark", "Dark theme", Kind::Opens).from(Source::Own),
 item("display.size", "Display size and text", Kind::Opens).detail("Font size, display size, bold text, outline text"),
 link("display.navigation", "Navigation mode", "navigation").detail("Gesture navigation"),
@@ -1166,7 +1166,7 @@ item("display.wake", "Tap to wake", Kind::Toggle(true)).detail("Double-tap anywh
 item("display.sleep", "Tap to sleep", Kind::Toggle(false))
 .detail("Double-tap on the status bar or lockscreen to turn off the display")
 .larks("statusBar.tapToSleep"),
-soon_switch("display.plug", "Wake on plug", false).detail("Turn the screen on when connecting or disconnecting a power source")])]),
+item("display.plug", "Wake on plug", Kind::Toggle(false)).detail("Turn the screen on when connecting or disconnecting a power source").larks("display.wakeOnPlug")])]),
 },
 Page {
 id: "style",
