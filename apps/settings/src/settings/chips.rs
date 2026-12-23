@@ -408,18 +408,14 @@ impl Settings {
             })
             .collect::<Vec<_>>();
         island
-            .p(dp(6.))
-            .child(
-                self.dialog_title(title.clone())
-                    .px(dp(12.))
-                    .pt(dp(12.))
-                    .pb(dp(8.)),
-            )
+            .child(self.list_title(title.clone()))
             .child(
                 div()
                     .id("clock-chips")
-                    .max_h(dp(460.))
+                    .min_h_0()
                     .overflow_y_scroll()
+                    .px(dp(12.))
+                    .pb(dp(8.))
                     .children(rows),
             )
     }

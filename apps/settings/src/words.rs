@@ -999,6 +999,20 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("{count} hours ago", "{count} 小时前"),
     ("1 day ago", "1 天前"),
     ("{count} days ago", "{count} 天前"),
+    ("Select Private DNS Mode", "选择私人 DNS 模式"),
+    ("Automatic", "自动"),
+    ("Disable for VPN", "连接 VPN 时停用"),
+    ("Private DNS provider hostname", "私人 DNS 提供商主机名"),
+    ("Enter hostname of DNS provider", "输入 DNS 提供商的主机名"),
+    ("Speed and compatibility", "速度和兼容性"),
+    ("Preferred frequency", "首选频段"),
+    ("Connected devices", "已连接的设备"),
+    ("Turn off hotspot automatically", "自动关闭热点"),
+    ("When no devices are connected", "没有设备连接时"),
+    (
+        "This phone cannot start a hotspot on 5 or 6 GHz yet.",
+        "这部手机暂时无法使用 5 或 6 GHz 热点。",
+    ),
 ];
 
 #[cfg(test)]

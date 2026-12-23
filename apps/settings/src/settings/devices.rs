@@ -540,7 +540,7 @@ impl Settings {
     ) {
         if matches!(request.ask, Ask::Cancel) {
             if matches!(self.dialog, Some((Dialog::Pairing { .. }, _))) {
-                self.dialog = None;
+                self.close_dialog();
                 window.focus(&self.focus_handle, cx);
                 cx.notify();
             }
@@ -626,9 +626,10 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some((Dialog::Pairing { request, .. }, _)) = self.dialog.take() else {
+        let Some((Dialog::Pairing { request, .. }, _)) = self.dialog.clone() else {
             return;
         };
+        self.close_dialog();
         self.code_field.update(cx, |input, cx| input.clear(cx));
         match request.reply {
             Some(reply) => {

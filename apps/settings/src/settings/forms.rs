@@ -42,6 +42,9 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         match id {
+            "hotspot.security" => parts = self.hotspot_security_form(layer, cx),
+            "hotspot.speed" => parts = self.hotspot_speed_form(cx),
+            "hotspot.devices" => self.hotspot_devices_form(&mut parts),
             "display.rate" => parts.insert(0, self.rates_drawing()),
             "display.timeout" => {
                 if let Some(rows) = self.timeout_rows(layer, cx) {

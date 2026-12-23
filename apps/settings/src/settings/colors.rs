@@ -9,7 +9,7 @@ use std::rc::Rc;
 use larks_look::mobile::TOUCH;
 use larks_look_gpui::{Icon, control_radius, dp, icon, say, solid};
 use gpui::{
-    Context, Div, FontWeight, Stateful, Window, div, linear_color_stop, linear_gradient,
+    Context, Div, Stateful, Window, div, linear_color_stop, linear_gradient,
     prelude::*, px, relative,
 };
 use serde_json::{Value, json};
@@ -249,15 +249,10 @@ impl Settings {
 
         island
             .gap(dp(10.))
-            .px(dp(20.))
-            .pt(dp(21.))
-            .pb(dp(16.))
-            .child(
-                div()
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(say(item.title)),
-            )
+            .px(dp(24.))
+            .pt(dp(18.))
+            .pb(dp(24.))
+            .child(self.dialog_title(item.title))
             .child(hex_row)
             .child(self.color_square(hsv, cx))
             .child(self.hue_bar(hsv, cx))

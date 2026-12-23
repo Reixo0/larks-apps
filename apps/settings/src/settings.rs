@@ -19,6 +19,7 @@ mod highlight;
 mod history;
 mod home;
 mod hotspot;
+mod dns;
 mod dragging;
 mod languages;
 mod launcher;
@@ -504,6 +505,8 @@ enum Dialog {
     HotspotSsid,
     /// The Wi-Fi hotspot's WPA2 password.
     HotspotPassword,
+    /// The hostname of a Private DNS provider.
+    DnsHost,
 }
 
 /// Wi-Fi as Settings knows it.
@@ -701,6 +704,10 @@ pub struct Settings {
     /// The home grid picked but not applied yet: a row and its option.
     grid: Vec<(&'static str, usize)>,
     dialog: Option<(Dialog, Tween)>,
+    /// The dialog that is fading out, if one just closed.
+    closing: Option<(Dialog, Tween)>,
+    /// What has the focus, for the line under a dialog's field.
+    focused: Option<FocusHandle>,
     /// The password dialog's field, and whether it shows what is typed.
     password: Entity<TextInput>,
     revealed: bool,
@@ -768,6 +775,7 @@ pub struct Settings {
     style: style::Style,
     bluetooth: Bluetooth,
     hotspot: hotspot::State,
+    dns: dns::State,
     vpn: vpn::State,
     android: android::Android,
     /// The monitor beside the phone, read every few seconds; None without
@@ -944,6 +952,8 @@ impl Settings {
             highlight: None,
             grid: Vec::new(),
             dialog: None,
+            closing: None,
+            focused: None,
             password,
             revealed: false,
             hidden_name,
@@ -1015,6 +1025,7 @@ impl Settings {
             _unlocking: Task::ready(()),
             bluetooth: Bluetooth::default(),
             hotspot: hotspot::State::new(),
+            dns: dns::State::new(),
             vpn: vpn::State::new(),
             android: android::Android::default(),
             monitor: None,
@@ -1335,11 +1346,12 @@ impl Settings {
             }
             Screen::Sounds(kind) => self.read_sounds(kind, cx),
             Screen::Page(page)
-                if page.id == "tethering" || matches!(page.content, Content::Hotspot(_)) =>
+                if page.id == "tethering" || page.id.starts_with("hotspot") =>
             {
                 self.refresh_hotspot(cx)
             }
             Screen::Page(page) if matches!(page.content, Content::Vpn) => self.refresh_vpn(cx),
+            Screen::Page(page) if matches!(page.content, Content::Dns) => self.refresh_dns(cx),
             _ => {}
         }
         if self.screen == Screen::Fingers {
@@ -1547,7 +1559,12 @@ impl Settings {
     }
 
     fn show(&mut self, dialog: Dialog, cx: &mut Context<Self>) {
-        self.dialog = Some((dialog, self.look.tween(0)));
+        // One asked again, with what went wrong, does not come in again.
+        let shown = match &self.dialog {
+            Some((_, shown)) => *shown,
+            None => self.look.tween(0),
+        };
+        self.dialog = Some((dialog, shown));
         cx.notify();
     }
 
@@ -1562,11 +1579,20 @@ impl Settings {
         if let Some((Dialog::Keep { token, .. }, _)) = self.dialog {
             return self.answer_keep(token, false, window, cx);
         }
-        if self.dialog.take().is_some() {
+        if self.close_dialog() {
             self.clear_secrets(cx);
             window.focus(&self.focus_handle, cx);
             cx.notify();
         }
+    }
+
+    /// Lets the dialog fade out; whether there was one.
+    fn close_dialog(&mut self) -> bool {
+        let Some((dialog, _)) = self.dialog.take() else {
+            return false;
+        };
+        self.closing = Some((dialog, self.look.tween(0)));
+        true
     }
 
     /// Shows `note` on a chip above the gesture zone for a moment.
@@ -1608,7 +1634,10 @@ impl Settings {
         let tweens = [
             self.dialog
                 .as_ref()
-                .map(|(_, shown)| shown.segment(0, motion::DIM)),
+                .map(|(_, shown)| shown.segment(0, dialogs::FADE)),
+            self.closing
+                .as_ref()
+                .map(|(_, left)| left.segment(0, dialogs::FADE)),
             self.notice.as_ref().map(|(_, fade, _)| *fade),
             Some(self.keyboard.motion),
         ];
@@ -1622,31 +1651,9 @@ impl Settings {
             || tweens.iter().flatten().any(|tween| tween.running(now))
     }
 
-    /// How far the screen is dimmed behind a dialog, 0 to 1.
-    fn dim(&self, now: Instant) -> f32 {
-        // The page stays bright under the brightness, which would mislead.
-        let dialog = self
-            .dialog
-            .as_ref()
-            .filter(|(dialog, _)| !matches!(dialog, Dialog::Brightness));
-        dialog.map_or(0.0, |(_, shown)| {
-            shown.segment(0, motion::DIM).progress(now)
-        })
-    }
-
-    /// Island `index` of a screen: where it is while the window launches,
-    /// and dimmed behind a dialog.
-    fn item_motion(&self, layer: Layer, index: usize, now: Instant) -> Motion {
-        let motion = self.arrival.item(index, now);
-        let dim = if layer.live() {
-            larks_look::lerp(1.0, motion::DIM_ALPHA, self.dim(now))
-        } else {
-            1.0
-        };
-        Motion {
-            opacity: motion.opacity * dim,
-            ..motion
-        }
+    /// Island `index` of a screen: where it is while the window launches.
+    fn item_motion(&self, index: usize, now: Instant) -> Motion {
+        self.arrival.item(index, now)
     }
 
     /// Padding under a screen's last island: clear of the gesture zone, or
@@ -1696,6 +1703,7 @@ impl Settings {
                 Content::Permissions => self.permissions_page(layer, cx),
                 Content::Location => self.location_page(layer, cx),
                 Content::Vpn => self.vpn_page(layer, cx),
+                Content::Dns => self.dns_page(layer, cx),
                 Content::Battery(sections) => self.battery_page(sections, layer, cx),
                 Content::Display(sections) => self.display_page(sections, layer, cx),
                 Content::Lights => self.lights_page(layer, cx),
@@ -1768,7 +1776,7 @@ impl Settings {
                 parts
                     .into_iter()
                     .enumerate()
-                    .map(|(ix, part)| parts::place(part, self.item_motion(layer, ix, now))),
+                    .map(|(ix, part)| parts::place(part, self.item_motion(ix, now))),
             );
         let (shift, opacity) = self.arrival.shift(layer, now);
         let mut layer_div = div()
@@ -1803,7 +1811,7 @@ impl Settings {
     }
 
     /// What sits on the gesture zone, or rides on the keyboard while it is
-    /// up: a dialog, and a notice chip above it.
+    /// up: a notice chip, and a language to add.
     fn bottom_zone(&self, now: Instant, cx: &mut Context<Self>) -> Div {
         let notice = self.notice.as_ref().map(|(note, fade, _)| {
             div()
@@ -1817,12 +1825,7 @@ impl Settings {
                 .opacity(fade.progress(now))
                 .child(chip(&self.look).child(note.clone()))
         });
-        let dialog = self
-            .dialog
-            .as_ref()
-            .filter(|(dialog, _)| !matches!(dialog, Dialog::Brightness))
-            .map(|(dialog, shown)| self.dialog_island(dialog, *shown, now, cx));
-        let adding = match (&self.screen, &dialog) {
+        let adding = match (&self.screen, &self.dialog) {
             (Screen::AddLanguage { id }, None) => Some(self.add_language_bar(id, cx)),
             _ => None,
         };
@@ -1834,7 +1837,6 @@ impl Settings {
             .px(px(INSET))
             .pb(px(bottom_inset(self.keyboard.height(now))))
             .children(notice)
-            .children(dialog)
             .children(adding)
     }
 
@@ -1960,6 +1962,10 @@ impl Render for Settings {
         );
         self.follow_scroll();
         self.follow_scrollbar(now);
+        self.focused = window.focused(cx);
+        if self.closing.as_ref().is_some_and(|(_, left)| !left.segment(0, dialogs::FADE).running(now)) {
+            self.closing = None;
+        }
         if self.animating(now) {
             window.request_animation_frame();
         }
@@ -1990,6 +1996,7 @@ impl Render for Settings {
             .children(leaving)
             .child(shown)
             .child(self.top_group(width, now, cx))
+            .children(self.dialog_layers(now, cx))
             .children(self.brightness_popup(now, cx))
             .children(self.sensor_ring(window.viewport_size()))
             .children(self.gaming_toast());

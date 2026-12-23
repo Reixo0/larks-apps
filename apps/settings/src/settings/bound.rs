@@ -210,6 +210,9 @@ impl Settings {
         if item.key == "tethering.wifi" {
             return self.hotspot_sharing();
         }
+        if item.key == "hotspot.security" {
+            return self.hotspot_security_shown();
+        }
         if item.key == "style.contrast"
             && let Some(level) = catalog::find("display.contrast.level")
         {

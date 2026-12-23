@@ -1,21 +1,20 @@
-//! Dialogs on the gesture zone, rising in over the dimmed screen and riding
-//! on the keyboard while it is up: picking one option, confirming what
+//! Dialogs as Android's: a card in the middle of the dimmed screen, over the
+//! keyboard while it is up. Picking one option, confirming what
 //! cannot be undone, and the passwords and names Wi-Fi asks for.
 
 use larks_look::words::fill;
 use std::time::Instant;
 
-use larks_look::mobile::TOUCH;
-use larks_look::{Tween, decelerate, floating, motion};
+use larks_look::decelerate;
 use larks_look_gpui::input::TextInput;
-use larks_look_gpui::{Icon, color, control_radius, dp, icon, island, say, solid};
+use larks_look_gpui::{Icon, dp, icon, say, solid};
 use gpui::{
     Context, Div, Entity, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*,
     px,
 };
 
 use super::bound::PinRequest;
-use super::parts::{Fill, ROW_GAP};
+use super::page::FAINT;
 use super::{Dialog, Settings};
 use crate::bluetooth::Ask;
 use crate::larks;
@@ -35,23 +34,97 @@ fn shortest(security: Security) -> usize {
     }
 }
 
+/// How long a dialog and the dark behind it take to come or go.
+pub(super) const FADE: u64 = 150;
+/// The dark behind a dialog.
+const SCRIM: f32 = 0.6;
+/// Android's sizes for a dialog, in dp: the room beside it, its corners and
+/// what is inside.
+const MARGIN: f32 = 26.0;
+const CORNER: f32 = 28.0;
+const PAD: f32 = 24.0;
+const TOP: f32 = 18.0;
+const TITLE_LINE: f32 = 32.0;
+const OPTION: f32 = 48.0;
+const OPTION_PAD: f32 = 25.0;
+const OPTION_GAP: f32 = 26.0;
+/// The longest title Android's larger size has room for.
+const LONG_TITLE: usize = 26;
+
 impl Settings {
-    pub(super) fn dialog_island(
-        &self,
-        dialog: &Dialog,
-        shown: Tween,
-        now: Instant,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let appear = decelerate(shown.segment(0, motion::DIM).progress(now));
-        // Over the blur, as glass groups are: the page shows through
-        // smoke islands, and would read through a dialog.
-        let island = island(&self.look)
-            .backdrop_blur(px(floating::BACKDROP_BLUR))
+    /// The dialog over everything else, and the one that just closed while it
+    /// fades. A tap beside the dialog closes it.
+    pub(super) fn dialog_layers(&self, now: Instant, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let fields = |dialog: &Dialog| {
+            !matches!(
+                dialog,
+                Dialog::Pick { .. } | Dialog::Chips { .. } | Dialog::Confirm { .. }
+            )
+        };
+        let mut layers = Vec::new();
+        // A field shows once: not in what leaves and in what comes.
+        let closing = self
+            .closing
+            .as_ref()
+            .filter(|(dialog, _)| self.dialog.is_none() || !fields(dialog));
+        let both = [(closing, false), (self.dialog.as_ref(), true)];
+        let room = f32::max(self.keyboard.height(now), f32::from(dp(PAD)));
+        // Between two dialogs the dark stays as it is.
+        let dark = both
+            .iter()
+            .filter_map(|(each, live)| {
+                let (dialog, tween) = (*each)?;
+                let there = tween.segment(0, FADE).progress(now);
+                (!matches!(dialog, Dialog::Brightness))
+                    .then_some(if *live { there } else { 1.0 - there })
+            })
+            .fold(0.0, f32::max);
+        if dark > 0.0 || self.dialog.as_ref().is_some_and(|(each, _)| !matches!(each, Dialog::Brightness)) {
+            let scrim = div()
+                .id("scrim")
+                .absolute()
+                .inset_0()
+                .bg(gpui::black().opacity(SCRIM * dark));
+            layers.push(if self.dialog.is_some() {
+                scrim
+                    .occlude()
+                    .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx)))
+            } else {
+                scrim
+            });
+        }
+        for (each, live) in both {
+            let Some((dialog, tween)) = each else { continue };
+            if matches!(dialog, Dialog::Brightness) {
+                continue;
+            }
+            let there = decelerate(tween.segment(0, FADE).progress(now));
+            layers.push(
+                div()
+                    .id(if live { "dialog-place" } else { "closing-place" })
+                    .absolute()
+                    .inset_0()
+                    .px(dp(MARGIN))
+                    .pt(dp(8.))
+                    .pb(px(room))
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .opacity(if live { there } else { 1.0 - there })
+                    .child(self.dialog_card(dialog, cx)),
+            );
+        }
+        layers
+    }
+
+    fn dialog_card(&self, dialog: &Dialog, cx: &mut Context<Self>) -> Stateful<Div> {
+        let island = div()
             .id("dialog")
-            .relative()
-            .top(px(motion::BOTTOM_TRAVEL * (1.0 - appear)))
-            .opacity(appear)
+            .occlude()
+            .max_h_full()
+            .rounded(dp(CORNER))
+            .bg(solid(self.look.palette.control))
+            .shadow_lg()
             .flex()
             .flex_col()
             .on_click(|_, _, cx| cx.stop_propagation())
@@ -69,30 +142,26 @@ impl Settings {
                 let rows = options.iter().enumerate().map(|(ix, option)| {
                     let row = div()
                         .id(ix)
-                        .h(dp(TOUCH))
+                        .flex_none()
+                        .min_h(dp(OPTION))
+                        .py(dp(4.))
                         .flex()
                         .items_center()
-                        .gap(dp(ROW_GAP))
-                        .px(dp(12.))
-                        .rounded(control_radius(&self.look))
+                        .gap(dp(OPTION_GAP))
+                        .px(dp(OPTION_PAD))
                         .child(self.radio(ix == *picked))
-                        .child(say(option.clone()));
+                        .child(div().flex_1().min_w_0().child(say(option.clone())));
                     self.pressable(row, cx, move |this, window, cx| this.pick(ix, window, cx))
                 });
                 island
-                    .p(dp(6.))
-                    .child(
-                        self.dialog_title(title.clone())
-                            .px(dp(12.))
-                            .pt(dp(12.))
-                            .pb(dp(8.)),
-                    )
+                    .child(self.list_title(title.clone()))
                     // Long lists (the date formats) scroll inside the dialog.
                     .child(
                         div()
                             .id("pick-rows")
-                            .max_h(dp(460.))
+                            .min_h_0()
                             .overflow_y_scroll()
+                            .pb(dp(8.))
                             .children(rows),
                     )
             }
@@ -111,25 +180,26 @@ impl Settings {
                 let rows = options.iter().enumerate().map(|(ix, option)| {
                     let row = div()
                         .id(ix)
-                        .h(dp(TOUCH))
+                        .flex_none()
+                        .min_h(dp(OPTION))
                         .flex()
                         .items_center()
-                        .gap(dp(ROW_GAP))
-                        .px(dp(12.))
-                        .rounded(control_radius(&self.look))
+                        .gap(dp(OPTION_GAP))
+                        .px(dp(OPTION_PAD))
                         .child(self.check(picked.get(ix).copied().unwrap_or(false)))
                         .child(say(option.clone()));
                     self.pressable(row, cx, move |this, _, cx| this.tick(ix, cx))
                 });
                 island
-                    .p(dp(6.))
+                    .child(self.list_title(title.clone()))
                     .child(
-                        self.dialog_title(title.clone())
-                            .px(dp(12.))
-                            .pt(dp(12.))
-                            .pb(dp(8.)),
+                        div()
+                            .id("tick-rows")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .pb(dp(8.))
+                            .children(rows),
                     )
-                    .children(rows)
             }
             Dialog::Confirm {
                 title,
@@ -140,17 +210,7 @@ impl Settings {
                 .form(island)
                 .child(self.dialog_title(title.clone()))
                 .child(self.said(consequence.clone(), false))
-                .child(self.answers(
-                    action,
-                    // Downloading or acknowledging destroys nothing.
-                    if matches!(*action, "Download" | "OK") {
-                        Fill::Accent
-                    } else {
-                        Fill::Destructive
-                    },
-                    true,
-                    cx,
-                )),
+                .child(self.answers(action, true, cx)),
             Dialog::Password { network, error } => {
                 let typed = self.password.read(cx).text().chars().count();
                 let said: SharedString = match error {
@@ -168,7 +228,6 @@ impl Settings {
                     .child(self.dialog_field(&self.password, true, cx))
                     .child(self.answers(
                         "Join",
-                        Fill::Accent,
                         typed >= shortest(network.security),
                         cx,
                     ))
@@ -184,23 +243,14 @@ impl Settings {
                     .child(self.dialog_title("Unlock the SIM"))
                     .child(self.said(said, error.is_some()))
                     .child(self.dialog_field(&self.pin, true, cx))
-                    .child(self.answers("Unlock", Fill::Accent, ready, cx))
+                    .child(self.answers("Unlock", ready, cx))
             }
             Dialog::Pairing { name, request } => {
                 let (said, code, ready, action) = self.pairing_dialog(name, request, cx);
                 let typed = matches!(request.ask, Ask::PinCode | Ask::Passkey);
                 let answers = match action {
-                    Some(action) => self.answers(action, Fill::Accent, ready, cx),
-                    None => self
-                        .buttons([self.button(
-                            "cancel",
-                            "Cancel",
-                            Fill::Control,
-                            true,
-                            cx,
-                            |this, window, cx| this.dismiss(window, cx),
-                        )])
-                        .pt(dp(9.)),
+                    Some(action) => self.answers(action, ready, cx),
+                    None => self.dialog_buttons([self.cancel_button(cx)]),
                 };
                 self.form(island)
                     .child(self.dialog_title(fill("Pair with {name}", &[("name", name)])))
@@ -224,7 +274,7 @@ impl Settings {
                     ),
                     false,
                 ))
-                .child(self.answers("Keep", Fill::Accent, true, cx)),
+                .child(self.answers("Keep", true, cx)),
             Dialog::LockPin { error, fingers } => {
                 let ready = !self.password.read(cx).text().is_empty() && self.new_pin_typed(cx);
                 let said = error.unwrap_or(if *fingers {
@@ -238,7 +288,7 @@ impl Settings {
                     .child(self.dialog_field(&self.password, true, cx))
                     .child(self.dialog_field(&self.new_pin, false, cx))
                     .child(self.dialog_field(&self.pin_again, false, cx))
-                    .child(self.answers("Set", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Set", ready && !self.lock.busy, cx))
             }
             Dialog::ChangePin { error } => {
                 let ready =
@@ -250,7 +300,7 @@ impl Settings {
                     .child(self.dialog_field(&self.current_pin, true, cx))
                     .child(self.dialog_field(&self.new_pin, false, cx))
                     .child(self.dialog_field(&self.pin_again, false, cx))
-                    .child(self.answers("Change", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Change", ready && !self.lock.busy, cx))
             }
             Dialog::CheckPin { error } => {
                 let ready = lock::may_be_pin(self.current_pin.read(cx).text());
@@ -259,7 +309,7 @@ impl Settings {
                     .child(self.dialog_title("Enter the PIN"))
                     .child(self.said(said, error.is_some()))
                     .child(self.dialog_field(&self.current_pin, true, cx))
-                    .child(self.answers("Next", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Next", ready && !self.lock.busy, cx))
             }
             Dialog::ClearPin { error } => {
                 let ready = !self.password.read(cx).text().is_empty();
@@ -277,7 +327,7 @@ impl Settings {
                     .child(self.dialog_title("Use the password"))
                     .child(self.said(said, error.is_some()))
                     .child(self.dialog_field(&self.password, true, cx))
-                    .child(self.answers("Remove PIN", Fill::Accent, ready && !self.lock.busy, cx))
+                    .child(self.answers("Remove PIN", ready && !self.lock.busy, cx))
             }
             Dialog::Text { item } => {
                 let (title, message, action, empty_ok) = Self::text_words(item);
@@ -286,7 +336,7 @@ impl Settings {
                     .child(self.dialog_title(title))
                     .child(self.said(message, false))
                     .child(self.dialog_field(&self.text_field, false, cx))
-                    .child(self.answers(action, Fill::Accent, typed || empty_ok, cx))
+                    .child(self.answers(action, typed || empty_ok, cx))
             }
             Dialog::HotspotSsid => {
                 let len = self.text_field.read(cx).text().trim().len();
@@ -294,15 +344,23 @@ impl Settings {
                     .child(self.dialog_title("Hotspot name"))
                     .child(self.said("Network name shown to nearby devices", false))
                     .child(self.dialog_field(&self.text_field, false, cx))
-                    .child(self.answers("Save", Fill::Accent, (1..=32).contains(&len), cx))
+                    .child(self.answers("Save", (1..=32).contains(&len), cx))
             }
             Dialog::HotspotPassword => {
                 let len = self.text_field.read(cx).text().trim().len();
                 self.form(island)
                     .child(self.dialog_title("Hotspot password"))
-                    .child(self.said("At least 8 characters (WPA2)", false))
+                    .child(self.said("At least 8 characters", false))
                     .child(self.dialog_field(&self.text_field, false, cx))
-                    .child(self.answers("Save", Fill::Accent, (8..=63).contains(&len), cx))
+                    .child(self.answers("Save", (8..=63).contains(&len), cx))
+            }
+            Dialog::DnsHost => {
+                let typed = !self.text_field.read(cx).text().trim().is_empty();
+                self.form(island)
+                    .child(self.dialog_title("Private DNS provider hostname"))
+                    .child(self.said("Enter hostname of DNS provider", false))
+                    .child(self.dialog_field(&self.text_field, false, cx))
+                    .child(self.answers("Save", typed, cx))
             }
             Dialog::Rename => {
                 let named = !self.name_field.read(cx).text().trim().is_empty();
@@ -310,7 +368,7 @@ impl Settings {
                     .child(self.dialog_title("Phone name"))
                     .child(self.said("What nearby devices see", false))
                     .child(self.dialog_field(&self.name_field, false, cx))
-                    .child(self.answers("Rename", Fill::Accent, named, cx))
+                    .child(self.answers("Rename", named, cx))
             }
             Dialog::Color {
                 item,
@@ -329,7 +387,7 @@ impl Settings {
                     .child(self.dialog_title(if *date { "Date" } else { "Time" }))
                     .child(self.said(said, error.is_some()))
                     .child(self.dialog_field(&self.clock_field, false, cx))
-                    .child(self.answers("Set", Fill::Accent, typed, cx))
+                    .child(self.answers("Set", typed, cx))
             }
             Dialog::Daily { item, error } => {
                 let typed = !self.clock_field.read(cx).text().trim().is_empty();
@@ -337,7 +395,7 @@ impl Settings {
                     .child(self.dialog_title(item.title))
                     .child(self.said(error.unwrap_or("Hours and minutes: 17:45"), error.is_some()))
                     .child(self.dialog_field(&self.clock_field, false, cx))
-                    .child(self.answers("Set", Fill::Accent, typed, cx))
+                    .child(self.answers("Set", typed, cx))
             }
             Dialog::Finger { finger } => {
                 let named = !self.finger_field.read(cx).text().trim().is_empty();
@@ -351,31 +409,16 @@ impl Settings {
                     .child(self.said("A name to tell it from the others", false))
                     .child(self.dialog_field(&self.finger_field, false, cx));
                 match finger.clone() {
-                    None => form.child(self.answers("Next", Fill::Accent, named, cx)),
-                    Some(finger) => form.child(
-                        self.buttons([
-                            self.button(
-                                "remove",
-                                "Remove",
-                                Fill::Danger,
-                                true,
-                                cx,
-                                move |this, window, cx| {
-                                    this.dismiss(window, cx);
-                                    this.ask_remove_finger(finger.clone(), cx);
-                                },
-                            ),
-                            self.button(
-                                "answer",
-                                "Rename",
-                                Fill::Accent,
-                                named,
-                                cx,
-                                |this, window, cx| this.submit_dialog(window, cx),
-                            ),
-                        ])
-                        .pt(dp(9.)),
-                    ),
+                    None => form.child(self.answers("Next", named, cx)),
+                    Some(finger) => form.child(self.dialog_buttons([
+                        self.dialog_button("remove", "Remove", false, true, cx, move |this, window, cx| {
+                            this.dismiss(window, cx);
+                            this.ask_remove_finger(finger.clone(), cx);
+                        }),
+                        self.dialog_button("answer", "Rename", true, named, cx, |this, window, cx| {
+                            this.submit_dialog(window, cx)
+                        }),
+                    ])),
                 }
             }
             Dialog::Hidden { error } => {
@@ -389,7 +432,6 @@ impl Settings {
                     .child(self.dialog_field(&self.password, true, cx))
                     .child(self.answers(
                         "Join",
-                        Fill::Accent,
                         named && (typed == 0 || typed >= shortest(Security::Personal)),
                         cx,
                     ))
@@ -399,14 +441,28 @@ impl Settings {
 
     /// A dialog of text, fields and answers.
     fn form(&self, island: Stateful<Div>) -> Stateful<Div> {
-        island.gap(dp(7.)).px(dp(20.)).pt(dp(21.)).pb(dp(16.))
+        island.px(dp(PAD)).pt(dp(TOP)).pb(dp(16.))
     }
 
+    /// A dialog's title; a long one is smaller, as Android fits it.
     pub(super) fn dialog_title(&self, title: impl Into<SharedString>) -> Div {
+        let title = say(title);
+        let long = title.chars().count() > LONG_TITLE;
         div()
-            .text_size(dp(20.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(say(title))
+            .flex_none()
+            .min_h(dp(TITLE_LINE))
+            .flex()
+            .items_center()
+            .text_size(dp(if long { 20. } else { 24. }))
+            .child(div().min_w_0().child(title))
+    }
+
+    /// The title over a list, which goes from edge to edge.
+    pub(super) fn list_title(&self, title: impl Into<SharedString>) -> Div {
+        self.dialog_title(title)
+            .px(dp(PAD))
+            .mt(dp(TOP))
+            .mb(dp(7.))
     }
 
     /// What a dialog says under its title; in the error colour when it says
@@ -417,23 +473,29 @@ impl Settings {
         } else {
             self.look.palette.secondary
         };
-        div().text_color(solid(ink)).child(say(said))
+        div()
+            .pt(dp(8.))
+            .text_size(dp(14.))
+            .text_color(solid(ink))
+            .child(say(said))
     }
 
-    /// A text field in a dialog. A secret one ends in a button that shows
-    /// what is typed, or hides it again.
+    /// A text field in a dialog, over a line that takes the accent while it
+    /// has the focus. A secret one ends in a button that shows what is typed,
+    /// or hides it again.
     fn dialog_field(&self, input: &Entity<TextInput>, secret: bool, cx: &mut Context<Self>) -> Div {
         let reveal = secret.then(|| {
             let label = if self.revealed { "Hide" } else { "Show" };
             let button = div()
                 .id("reveal")
                 .flex_none()
-                .h(dp(TOUCH))
+                .h(dp(40.))
                 .px(dp(12.))
                 .flex()
                 .items_center()
-                .rounded(control_radius(&self.look))
-                .font_weight(FontWeight::SEMIBOLD)
+                .rounded_full()
+                .text_size(dp(14.))
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(solid(self.look.accent_text))
                 .child(say(label));
             let input = input.clone();
@@ -444,44 +506,102 @@ impl Settings {
                 cx.notify();
             })
         });
+        let focused = self.focused.as_ref() == Some(&input.focus_handle(cx));
+        let (line, ink) = if focused {
+            (2., self.look.accent)
+        } else {
+            (1., self.look.palette.outline)
+        };
         div()
-            .mt(dp(9.))
-            .h(dp(TOUCH))
+            .relative()
+            .h(dp(44.))
+            .pt(dp(2.))
             .flex()
             .items_center()
-            .pl(dp(14.))
-            .pr(dp(if secret { 0. } else { 14. }))
-            .rounded(control_radius(&self.look))
-            .bg(color(
-                self.look.palette.foreground,
-                larks_look::CONTROL_FILL,
-            ))
             .child(div().flex_1().min_w_0().child(input.clone()))
             .children(reveal)
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom(dp(2.))
+                    .h(dp(line))
+                    .bg(solid(ink)),
+            )
+    }
+
+    /// One of a dialog's answers: a pill filled with the accent for what the
+    /// dialog is for, an outlined one for the others.
+    fn dialog_button(
+        &self,
+        id: &'static str,
+        label: impl Into<SharedString>,
+        filled: bool,
+        ready: bool,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let look = &self.look;
+        let button = div()
+            .id(id)
+            .flex_none()
+            .h(dp(40.))
+            .px(dp(16.))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .border(dp(1.))
+            .text_size(dp(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .child(say(label));
+        let button = if filled {
+            button
+                .bg(solid(look.accent))
+                .border_color(solid(look.accent))
+                .text_color(solid(look.on_accent))
+        } else {
+            button
+                .border_color(solid(look.palette.separator))
+                .text_color(solid(look.accent_text))
+        };
+        if !ready {
+            return button.opacity(FAINT);
+        }
+        button
+            .cursor_pointer()
+            .active(|style| style.opacity(0.8))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                action(this, window, cx)
+            }))
+    }
+
+    fn cancel_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.dialog_button("cancel", "Cancel", false, true, cx, |this, window, cx| {
+            this.dismiss(window, cx)
+        })
+    }
+
+    /// A dialog's answers, at its end.
+    fn dialog_buttons(&self, buttons: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+        div()
+            .flex_none()
+            .flex()
+            .justify_end()
+            .gap(dp(8.))
+            .pt(dp(32.))
+            .children(buttons)
     }
 
     /// Cancel, and the button that does what the dialog is for.
-    fn answers(
-        &self,
-        action: &'static str,
-        fill: Fill,
-        ready: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        self.buttons([
-            self.button(
-                "cancel",
-                "Cancel",
-                Fill::Control,
-                true,
-                cx,
-                |this, window, cx| this.dismiss(window, cx),
-            ),
-            self.button("answer", action, fill, ready, cx, |this, window, cx| {
+    fn answers(&self, action: &'static str, ready: bool, cx: &mut Context<Self>) -> Div {
+        self.dialog_buttons([
+            self.cancel_button(cx),
+            self.dialog_button("answer", action, true, ready, cx, |this, window, cx| {
                 this.submit_dialog(window, cx)
             }),
         ])
-        .pt(dp(9.))
     }
 
     /// A radio mark: a ring, filled at its centre when `on`.
@@ -549,9 +669,12 @@ impl Settings {
 
     /// Picks option `option` of the pick dialog, which closes.
     pub(super) fn pick(&mut self, option: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((Dialog::Pick { pick, .. } | Dialog::Chips { pick, .. }, _)) =
-            self.dialog.take()
-        {
+        let Some((dialog, _)) = &self.dialog else {
+            return;
+        };
+        if let Dialog::Pick { pick, .. } | Dialog::Chips { pick, .. } = dialog {
+            let pick = pick.clone();
+            self.close_dialog();
             window.focus(&self.focus_handle, cx);
             pick(self, option, window, cx);
             cx.notify();
@@ -641,6 +764,7 @@ impl Settings {
             Dialog::Text { item } => self.submit_text(item, window, cx),
             Dialog::HotspotSsid => self.submit_hotspot_ssid(window, cx),
             Dialog::HotspotPassword => self.submit_hotspot_password(window, cx),
+            Dialog::DnsHost => self.submit_dns_host(window, cx),
             Dialog::Color { .. } => self.submit_hex(cx),
             Dialog::Finger { finger } => {
                 let name = self.finger_field.read(cx).text().trim().to_owned();

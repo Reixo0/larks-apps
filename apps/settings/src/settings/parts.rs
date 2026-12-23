@@ -2,7 +2,7 @@
 //! buttons, icon tiles, rows, section chips and the top group's contents.
 
 use larks_look::mobile::TOUCH;
-use larks_look::{Appearance, PRESSED_FILL, lerp_rgb, on, palette};
+use larks_look::{Appearance, PRESSED_FILL, lerp_rgb, on};
 use larks_look_gpui::{
     Icon, color, control_fill, control_radius, dp, icon, say, solid,
 };
@@ -124,8 +124,6 @@ pub(super) enum Fill {
     /// the error colour.
     Danger,
     Accent,
-    /// The confirm button for something that cannot be undone.
-    Destructive,
 }
 
 /// Places an island as `motion` says. It scrolls under the top group, the
@@ -484,7 +482,6 @@ impl Settings {
         match fill {
             Fill::Control | Fill::Danger => None,
             Fill::Accent => Some(self.look.accent),
-            Fill::Destructive => Some(palette::DESTRUCTIVE),
         }
     }
 

@@ -429,7 +429,7 @@ impl Settings {
             let _ = this.update(cx, |view, cx| {
                 if matches!(view.dialog, Some((Dialog::Keep { token: asked, .. }, _)) if asked == token)
                 {
-                    view.dialog = None;
+                    view.close_dialog();
                     view.reread_panel(cx);
                     view.reread_monitor(cx);
                 }
@@ -446,7 +446,7 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.dialog = None;
+        self.close_dialog();
         window.focus(&self.focus_handle, cx);
         cx.notify();
         let link = self.larks.link.clone();

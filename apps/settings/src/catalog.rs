@@ -33,6 +33,8 @@ pub enum Content {
     Mobile,
     /// Bluetooth, through BlueZ.
     Bluetooth,
+    /// Private DNS, through nx809j-network.
+    Dns,
     /// Wi-Fi hotspot, through NetworkManager; then what Android has too.
     Hotspot(&'static [Section]),
     /// WireGuard and VPN profiles, through NetworkManager.
@@ -901,8 +903,8 @@ Page {
 id: "dns",
 title: "Private DNS",
 icon: Icon::PrivateDns,
-summary: "Automatic",
-content: Content::Unavailable,
+summary: "Off",
+content: Content::Dns,
 },
 Page {
 id: "mobilesecurity",
@@ -3118,11 +3120,41 @@ Page {
                 title: "Wi-Fi hotspot",
                 icon: Icon::Hotspot,
                 summary: "Share this phone's connection",
-                content: Content::Hotspot(&[lead(&[soon("hotspot.security", "Security").detail("WPA2-Personal"),
-soon("hotspot.autooff", "Turn off hotspot automatically").detail("Never"),
+                content: Content::Hotspot(&[lead(&[link("hotspot.security", "Security", "hotspot.security"),
+link("hotspot.speed", "Speed and compatibility", "hotspot.speed").detail("2.4 GHz / Compatible with most devices"),
 soon("hotspot.instant", "Instant hotspot").detail("Off"),
-soon_switch("hotspot.hidden", "Hidden network", false).detail("Your mobile hotspot's name won't appear in the list of available networks.")])]),
+link("hotspot.devices", "Connected devices", "hotspot.devices").detail("List and manage devices connected to the hotspot")])]),
             },
+),
+(
+"hotspot",
+Page {
+id: "hotspot.security",
+title: "Security",
+icon: Icon::Hotspot,
+summary: "",
+content: Content::Settings(&[]),
+},
+),
+(
+"hotspot",
+Page {
+id: "hotspot.speed",
+title: "Speed and compatibility",
+icon: Icon::Hotspot,
+summary: "",
+content: Content::Settings(&[]),
+},
+),
+(
+"hotspot",
+Page {
+id: "hotspot.devices",
+title: "Connected devices",
+icon: Icon::Hotspot,
+summary: "",
+content: Content::Settings(&[lead(&[soon("hotspot.devices.limit", "Limit of connected devices")])]),
+},
 ),
 (
 "connected",
@@ -3857,6 +3889,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Permissions
             | Content::Location
             | Content::Vpn
+            | Content::Dns
             | Content::Lights
             | Content::Slider
             | Content::KeyboardLanguages
