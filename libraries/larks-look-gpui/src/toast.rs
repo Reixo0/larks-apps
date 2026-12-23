@@ -1,6 +1,7 @@
-//! Android's toast: what just happened, on a light pill with the app's icon
-//! over the bottom of the screen. Sizes, colours and times are those of
-//! SystemUI's text_toast and ToastDefaultAnimation, measured on Android 17.
+//! Android's toast: what just happened, on a pill with the app's icon over
+//! the bottom of the screen. Sizes and times are those of SystemUI's
+//! text_toast and ToastDefaultAnimation, measured on Android 17; the colours
+//! are EvolutionX's, which follow the theme.
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};

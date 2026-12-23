@@ -383,7 +383,8 @@ pub struct Look {
     /// buttons on them (surfaceContainerHighest).
     pub sheet: u32,
     pub key: u32,
-    /// Android's toasts, light on either theme, and their text.
+    /// Toasts and their text: EvolutionX's follow the theme, where Google's
+    /// are light on either.
     pub toast: u32,
     pub on_toast: u32,
     /// The accent for text on opaque surfaces: readable against canvas.
@@ -501,8 +502,8 @@ impl Look {
             on_container: palette.foreground,
             sheet: palette.canvas,
             key: palette.control,
-            toast: palette::LIGHT.canvas,
-            on_toast: palette::LIGHT.foreground,
+            toast: palette.canvas,
+            on_toast: palette.foreground,
             accent_text: readable_toward(accent, palette.foreground, palette.canvas),
             window_alpha: window_alpha.clamp(MIN_WINDOW_ALPHA, 1.0),
             panel_alpha: panel_alpha.clamp(0.0, 1.0),
@@ -558,16 +559,15 @@ impl Look {
         };
         self.sheet = color("surface_container_low", self.sheet);
         self.key = color("surface_container_highest", self.key);
-        let light = |role: &str, own: u32| {
-            colors[format!("system_{role}_light")]
-                .as_u64()
-                .map_or(own, |argb| (argb & 0xFF_FFFF) as u32)
+        // colorBackgroundFloating.
+        let floating = match self.appearance {
+            Appearance::Dark => "system_neutral1_900",
+            Appearance::Light => "system_neutral1_50",
         };
-        self.toast = match self.appearance {
-            Appearance::Dark => light("surface_container", self.toast),
-            Appearance::Light => light("surface", self.toast),
-        };
-        self.on_toast = light("on_surface", self.on_toast);
+        self.toast = colors[floating]
+            .as_u64()
+            .map_or(self.toast, |argb| (argb & 0xFF_FFFF) as u32);
+        self.on_toast = color("on_surface", self.on_toast);
         let own = self.palette;
         self.palette = palette::Palette {
             canvas: color("surface_container", own.canvas),
