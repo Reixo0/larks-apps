@@ -33,6 +33,7 @@ mod slider;
 mod sounds;
 mod system;
 mod texts;
+mod style;
 mod theme_colors;
 pub use theme_colors::{STYLE_NAMES, STYLES};
 mod vpn;
@@ -98,6 +99,8 @@ enum Screen {
     Wallpapers,
     /// Android 17 "Colors" picker + Evolver Monet customization.
     Colors,
+    /// A wallpaper under the lock and home screens, before it is set.
+    WallpaperPreview,
     /// The wallpapers to pick from for the monitor beside the phone.
     MonitorWallpapers,
     /// The files to pick a wallpaper from, for the phone or the monitor.
@@ -144,6 +147,7 @@ impl PartialEq for Screen {
             | (Screen::SavedNetworks, Screen::SavedNetworks)
             | (Screen::Wallpapers, Screen::Wallpapers)
             | (Screen::Colors, Screen::Colors)
+            | (Screen::WallpaperPreview, Screen::WallpaperPreview)
             | (Screen::MonitorWallpapers, Screen::MonitorWallpapers)
             | (Screen::Fingers, Screen::Fingers)
             | (Screen::LogoFiles, Screen::LogoFiles)
@@ -180,6 +184,7 @@ impl Screen {
             Screen::Device { .. } => "device",
             Screen::Wallpapers => "wallpapers",
             Screen::Colors => "colors",
+            Screen::WallpaperPreview => "wallpaper-preview",
             Screen::MonitorWallpapers => "monitor-wallpapers",
             Screen::WallpaperFiles { .. } => "wallpaper-files",
             Screen::LogoFiles => "logo-files",
@@ -737,6 +742,7 @@ pub struct Settings {
     installed: Installed,
     wallpapers: Wallpapers,
     theme_colors: theme_colors::ThemeColors,
+    style: style::Style,
     bluetooth: Bluetooth,
     hotspot: hotspot::State,
     vpn: vpn::State,
@@ -974,6 +980,7 @@ impl Settings {
                 ..Wallpapers::default()
             },
             theme_colors: theme_colors::ThemeColors::read(),
+            style: style::Style::default(),
             _display: cx.spawn(async move |this, cx| Self::follow_display(this, cx).await),
             reading_panel: None,
             sounds: sounds::Sounds::default(),
@@ -1259,12 +1266,18 @@ impl Settings {
             self.wallpapers.current = wallpaper::current(&wallpaper::Target::Home);
             self.wallpapers.lock = wallpaper::own_lock();
         }
+        if let Screen::Page(page) = self.screen
+            && Self::is_style_page(page.id)
+        {
+            self.read_style(cx);
+        }
         if self.screen.is_page("monitor") {
             self.read_monitor_wallpaper();
             self.read_densities(cx);
         }
         match self.screen {
             Screen::Colors => self.read_theme_colors(cx),
+            Screen::WallpaperPreview => self.read_tried(cx),
             Screen::Wallpapers => {
                 let target = match self.wallpapers.target {
                     wallpaper::Target::Lock => wallpaper::Target::Lock,
@@ -1408,6 +1421,7 @@ impl Settings {
             Screen::Wallpapers | Screen::Colors => {
                 catalog::page("style").map_or(Screen::Home, Screen::Page)
             }
+            Screen::WallpaperPreview => Screen::Wallpapers,
             Screen::MonitorWallpapers => {
                 catalog::page("monitor").map_or(Screen::Home, Screen::Page)
             }
@@ -1560,6 +1574,7 @@ impl Settings {
             Some(self.keyboard.motion),
         ];
         self.arrival.running(now)
+            || self.style_animating(now)
             || self.lights.animating(now)
             || self.slider.animating(now)
             || self.gaming.animating(now)
@@ -1611,6 +1626,7 @@ impl Settings {
             Screen::Home => self.home(layer, cx),
             Screen::Page(page) => match page.content {
                 Content::Pages(pages) => vec![self.pages(pages, layer, cx)],
+                Content::Settings(_) if Self::is_style_page(page.id) => Vec::new(),
                 Content::Settings(sections) => {
                     let mut parts = self.page(sections, layer, cx);
                     if page.id == "tethering" {
@@ -1654,7 +1670,7 @@ impl Settings {
             Screen::Wallpapers | Screen::MonitorWallpapers => {
                 self.wallpapers_screen(width, layer, cx)
             }
-            Screen::Colors => Vec::new(),
+            Screen::Colors | Screen::WallpaperPreview => Vec::new(),
             Screen::WallpaperFiles { .. } | Screen::LogoFiles | Screen::QsHeaderFiles => {
                 self.files_screen(width, layer, cx)
             }
@@ -1674,8 +1690,18 @@ impl Settings {
             self.follow_highlight(&scroll, now);
         }
         let height = self.window_pixels.1 as f32 / self.scale;
-        let colors = (*screen == Screen::Colors)
-            .then(|| self.colors_screen((width, height), layer, cx));
+        let size = (width, height);
+        let colors = match screen {
+            Screen::Colors => Some(self.colors_screen(size, layer, cx)),
+            Screen::WallpaperPreview => Some(self.tried_screen(size, layer, now, cx)),
+            Screen::Page(page) => match page.id {
+                "style" => Some(self.style_screen(size, layer, now, cx)),
+                "style.clock" => Some(self.clock_screen(size, layer, cx)),
+                "lockdisplay.shortcuts" => Some(self.shortcuts_screen(size, layer, cx)),
+                _ => None,
+            },
+            _ => None,
+        };
         let content = div()
             .id(screen.key())
             .size_full()
@@ -1816,6 +1842,11 @@ impl Settings {
         let title: SharedString = match screen {
             Screen::Home => return self.home_top(layer, cx),
             Screen::Colors => return self.colors_top(layer, cx),
+            Screen::WallpaperPreview => return self.tried_top(layer, cx),
+            Screen::Page(page) if page.id == "style.clock" => return self.clock_top(layer, cx),
+            Screen::Page(page) if page.id == "lockdisplay.shortcuts" => {
+                return self.shortcuts_top(layer, cx);
+            }
             Screen::Page(page) => page.title.into(),
             Screen::SavedNetworks => "Saved networks".into(),
             Screen::LightEffects => "Light effect settings".into(),

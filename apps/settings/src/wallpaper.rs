@@ -362,6 +362,30 @@ pub fn set(choice: &Choice, target: &Target) -> std::io::Result<()> {
     write_state(&path, &state)
 }
 
+/// Makes the home screen, the lock screen or both show `choice`. The one
+/// left out keeps what it shows: a lock screen that followed the home
+/// screen gets that one as its own.
+pub fn set_on(choice: &Choice, home: bool, lock: bool) -> std::io::Result<()> {
+    let path = state_file().ok_or(std::io::ErrorKind::NotFound)?;
+    let mut state = read_file(&path).unwrap_or_else(|| json!({"version": 5, "all": LARKS}));
+    set_on_in(&mut state, &choice.resource, home, lock);
+    write_state(&path, &state)
+}
+
+fn set_on_in(state: &mut Value, resource: &str, home: bool, lock: bool) {
+    match (home, lock) {
+        (true, true) => separate_in(state, false),
+        (true, false) if state["lock"].is_null() => separate_in(state, true),
+        (false, true) => write_lock(state, resource, Placement::default()),
+        _ => {}
+    }
+    if home {
+        state["all"] = json!(resource);
+        forget_built_in(state, "outputs");
+        write_placement(state, Placement::default());
+    }
+}
+
 /// Gives the lock screen its own wallpaper, at first the home screen's as it
 /// sits, or makes it follow the home screen again.
 pub fn set_separate(separate: bool) -> std::io::Result<()> {
@@ -647,6 +671,24 @@ mod tests {
         separate_in(&mut state, false);
         assert!(state.get("lock").is_none());
         assert_eq!(placement_in(&state, &Target::Lock).x, 0.0);
+    }
+
+    #[test]
+    fn a_screen_left_out_keeps_its_wallpaper() {
+        let start = json!({"version": 5, "all": "file:/a.jpg"});
+        let mut state = start.clone();
+        set_on_in(&mut state, "file:/b.jpg", true, false);
+        assert_eq!(state["all"], "file:/b.jpg");
+        assert_eq!(state["lock"]["resource"], "file:/a.jpg");
+        set_on_in(&mut state, "file:/c.jpg", true, false);
+        assert_eq!(state["lock"]["resource"], "file:/a.jpg");
+        set_on_in(&mut state, "file:/d.jpg", true, true);
+        assert_eq!(state["all"], "file:/d.jpg");
+        assert!(state["lock"].is_null());
+        let mut state = start;
+        set_on_in(&mut state, "file:/b.jpg", false, true);
+        assert_eq!(state["all"], "file:/a.jpg");
+        assert_eq!(state["lock"]["resource"], "file:/b.jpg");
     }
 
     #[test]

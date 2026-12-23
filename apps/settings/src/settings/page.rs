@@ -479,7 +479,7 @@ impl Settings {
     /// A slider across the row: a faint track, the accent up to the level,
     /// and the knob. A touch on it claims the drag, so the page does not
     /// scroll under the finger.
-    fn slider(
+    pub(super) fn slider(
         &self,
         key: &'static str,
         look: SliderLook,

@@ -188,6 +188,16 @@ pub enum Icon {
     VpnKey,
     Wellbeing,
     WifiSignal,
+    QrScan,
+    Flashlight,
+    Calculator,
+    BellOff,
+    NowPlaying,
+    Camera,
+    Calendar,
+    LinkOff,
+    Wand,
+    TextSize,
 }
 
 const ALL: &[Icon] = & [
@@ -367,6 +377,16 @@ const ALL: &[Icon] = & [
     Icon::VpnKey,
     Icon::Wellbeing,
     Icon::WifiSignal,
+    Icon::QrScan,
+    Icon::Flashlight,
+    Icon::Calculator,
+    Icon::BellOff,
+    Icon::NowPlaying,
+    Icon::Camera,
+    Icon::Calendar,
+    Icon::LinkOff,
+    Icon::Wand,
+    Icon::TextSize,
 ];
 
 impl Icon {
@@ -548,6 +568,16 @@ impl Icon {
             Icon::VpnKey => "vpn-key",
             Icon::Wellbeing => "wellbeing",
             Icon::WifiSignal => "wifi-signal",
+            Icon::QrScan => "qr-scan",
+            Icon::Flashlight => "flashlight",
+            Icon::Calculator => "calculator",
+            Icon::BellOff => "bell-off",
+            Icon::NowPlaying => "now-playing",
+            Icon::Camera => "camera",
+            Icon::Calendar => "calendar",
+            Icon::LinkOff => "link-off",
+            Icon::Wand => "wand",
+            Icon::TextSize => "text-size",
         }
     }
 
@@ -658,6 +688,16 @@ impl Icon {
             Icon::WifiWeak => include_str!("../icons/wifi-weak.svg"),
             Icon::Eye => include_str!("../icons/eye.svg"),
             Icon::WifiSignal => include_str!("../icons/wifi-signal.svg"),
+            Icon::QrScan => include_str!("../icons/qr-scan.svg"),
+            Icon::Flashlight => include_str!("../icons/flashlight.svg"),
+            Icon::Calculator => include_str!("../icons/calculator.svg"),
+            Icon::BellOff => include_str!("../icons/bell-off.svg"),
+            Icon::NowPlaying => include_str!("../icons/now-playing.svg"),
+            Icon::Camera => include_str!("../icons/camera.svg"),
+            Icon::Calendar => include_str!("../icons/calendar.svg"),
+            Icon::LinkOff => include_str!("../icons/link-off.svg"),
+            Icon::Wand => include_str!("../icons/wand.svg"),
+            Icon::TextSize => include_str!("../icons/text-size.svg"),
             _ => return None,
         })
     }

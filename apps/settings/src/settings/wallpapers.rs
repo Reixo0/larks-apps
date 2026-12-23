@@ -114,31 +114,32 @@ impl Settings {
         let live = layer.live();
         let mut parts = Vec::new();
         let monitor = matches!(shown.target, Target::Output(_));
-        if !monitor {
-            parts.push(self.chip_row("Screens"));
-            parts.push(self.screens_island(live, cx));
-        }
-        if shown.current.is_some() {
-            parts.push(self.chip_row("Placement"));
-            parts.push(self.placement_island(live, cx));
-            parts.push(self.chip_row("Your pictures"));
-        }
-        let file = self
-            .row(
-                "wallpaper.file",
-                Some(Icon::Photos),
-                "From a file",
-                None,
-                (true, true),
-            );
-        parts.push(
-            island(&self.look).child(self.live(file, live, cx, move |this, window, cx| {
-                this.open(Screen::WallpaperFiles { monitor }, window, cx)
-            })),
-        );
+        let photo = div()
+            .id("wallpaper.file")
+            .h(dp(48.))
+            .px(dp(18.))
+            .flex()
+            .items_center()
+            .gap(dp(10.))
+            .rounded_full()
+            .bg(solid(self.look.accent))
+            .text_color(solid(self.look.on_accent))
+            .text_size(dp(15.))
+            .font_weight(gpui::FontWeight::MEDIUM)
+            .child(icon(Icon::Photos, dp(20.), solid(self.look.on_accent)))
+            .child(say("Choose a photo"));
+        parts.push(div().flex().justify_center().child(self.live(
+            photo,
+            live,
+            cx,
+            move |this, window, cx| this.open(Screen::WallpaperFiles { monitor }, window, cx),
+        )));
+        parts.push(self.chip_row("Your pictures"));
         if !shown.choices.is_empty() {
             let tiles = shown.choices.iter().map(|choice| {
-                let picked = shown.current.as_deref() == Some(choice.resource.as_str());
+                let resource = Some(choice.resource.as_str());
+                let picked = shown.current.as_deref() == resource
+                    || !monitor && shown.lock.as_deref() == resource;
                 let tile = self.wallpaper_tile(
                     choice.resource.clone(),
                     shown.thumbs.get(&choice.resource),
@@ -146,9 +147,15 @@ impl Settings {
                     picked,
                     width,
                 );
-                if live && !picked {
+                if live && !(monitor && picked) {
                     let choice = choice.clone();
-                    self.tappable(tile, cx, move |this, _, cx| this.set_wallpaper(&choice, cx))
+                    self.tappable(tile, cx, move |this, window, cx| {
+                        if monitor {
+                            this.set_wallpaper(&choice, cx)
+                        } else {
+                            this.try_wallpaper(choice.clone(), window, cx)
+                        }
+                    })
                 } else {
                     tile
                 }
@@ -161,6 +168,15 @@ impl Settings {
                     .gap(dp(GAP))
                     .children(rows(tiles.collect())),
             );
+        }
+        if !monitor || shown.current.is_some() {
+            parts.push(self.chip_row("Placement"));
+        }
+        if !monitor {
+            parts.push(self.screens_island(live, cx));
+        }
+        if shown.current.is_some() {
+            parts.push(self.placement_island(live, cx));
         }
         parts.push(self.chip_row("Wallhaven"));
         parts.push(self.wallhaven_island(width, live, cx));
@@ -242,7 +258,7 @@ impl Settings {
 
     /// Whether the lock screen draws a wallpaper with depth: the user may
     /// have told it otherwise.
-    fn lock_has_depth(&self) -> bool {
+    pub(super) fn lock_has_depth(&self) -> bool {
         self.larks.document.as_ref().is_none_or(|document| {
             crate::larks::at(document, "lockScreen.useSystemWallpaper") != false
         }) && wallpaper::depth_installed()
@@ -432,6 +448,14 @@ impl Settings {
                             resource,
                             file: Some(file),
                         };
+                        if !monitor {
+                            view.wallpapers.reading = None;
+                            view.wallpapers.files.taking = None;
+                            if view.screen == (Screen::WallpaperFiles { monitor }) {
+                                view.try_wallpaper(choice, window, cx);
+                            }
+                            return;
+                        }
                         let target = view.wallpapers.target.clone();
                         view.set_wallpaper(&choice, cx);
                         // Listed afresh with it, the choice shown meanwhile.
@@ -802,7 +826,9 @@ impl Settings {
         self.wallpapers.target = target;
         self.read_preview(cx);
         let online = &self.wallpapers.online;
-        if moved || online.reading.is_none() && (online.asked.is_none() || online.failed.is_some())
+        // Wallpaper and style only shows yours.
+        if self.screen.is_page("style") {
+        } else if moved || online.reading.is_none() && (online.asked.is_none() || online.failed.is_some())
         {
             self.read_wallhaven(true, cx);
         }
@@ -975,7 +1001,8 @@ impl Settings {
         window.focus(&self.focus_handle, cx);
         self.wallpapers.online.downloading = Some((found.id.clone(), 0.0));
         cx.notify();
-        cx.spawn(async move |this, cx| {
+        let monitor = matches!(self.wallpapers.target, Target::Output(_));
+        cx.spawn_in(window, async move |this, cx| {
             let (shares, heard) = async_channel::unbounded::<f32>();
             let download = cx.background_spawn(async move {
                 wallhaven::download(&found, &folder, move |share| {
@@ -999,7 +1026,7 @@ impl Settings {
                 }
             }
             let file = download.await;
-            let _ = this.update(cx, |view, cx| {
+            let _ = this.update_in(cx, |view, window, cx| {
                 view.wallpapers.online.downloading = None;
                 match file {
                     Ok(file) => {
@@ -1009,7 +1036,11 @@ impl Settings {
                             resource,
                             file: Some(file),
                         };
-                        view.set_wallpaper(&choice, cx);
+                        if monitor {
+                            view.set_wallpaper(&choice, cx);
+                        } else if view.screen == Screen::Wallpapers {
+                            view.try_wallpaper(choice, window, cx);
+                        }
                         // It is one of yours now: list the folder again.
                         view.wallpapers.reading = None;
                         let target = view.wallpapers.target.clone();

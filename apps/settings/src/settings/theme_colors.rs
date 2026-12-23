@@ -3,16 +3,18 @@
 //! rest of EvolutionX's Monet settings is a page of The Evolver's (Themes).
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, Context, Div, FontWeight, ObjectFit, PathBuilder, Stateful, div, img, point,
     prelude::*, px,
 };
-use larks_look_gpui::{Icon, dp, icon, say, solid};
+use larks_look_gpui::{Icon, dp, say, solid};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::style::Tab;
 use super::{GUTTER, INSET, Layer, Look, Settings, bar};
 use crate::larks;
 use crate::wallpaper::{self, Placement, Target};
@@ -231,8 +233,12 @@ impl Settings {
         state.current = Look::material_colors();
         state.picked = None;
         state.dark = None;
-        state.home = None;
-        state.placement = wallpaper::placement(&Target::Home);
+        self.read_home_preview(cx);
+    }
+
+    /// Reads the home screen's wallpaper and asks the shell for the rest.
+    pub(super) fn read_home_preview(&mut self, cx: &mut Context<Self>) {
+        self.theme_colors.placement = wallpaper::placement(&Target::Home);
         cx.spawn(async move |this, cx| {
             let wall = cx
                 .background_spawn(async {
@@ -396,35 +402,7 @@ impl Settings {
 
     /// The bar: X leaves things as they are, Apply keeps what is chosen.
     pub(super) fn colors_top(&self, layer: Layer, cx: &mut Context<Self>) -> Div {
-        let ready = self.colors_changed();
-        let palette = &self.look.palette;
-        let (fill, text) = if ready {
-            (solid(self.look.accent), solid(self.look.on_accent))
-        } else {
-            (
-                solid(palette.foreground).opacity(0.1),
-                solid(palette.foreground).opacity(0.38),
-            )
-        };
-        let pill = div()
-            .id("colors.apply")
-            .flex_none()
-            .h(dp(48.))
-            .px(dp(16.))
-            .flex()
-            .items_center()
-            .rounded_full()
-            .bg(fill)
-            .text_color(text)
-            .text_size(dp(14.))
-            .font_weight(FontWeight::MEDIUM)
-            .child(say("Apply"));
-        self.top_row()
-            .child(self.round_button("back", Icon::Close, layer, cx))
-            .child(self.title("Colors"))
-            .child(self.live(pill, layer.live() && ready, cx, |this, _, cx| {
-                this.apply_colors(cx)
-            }))
+        self.picker_top("Colors", self.colors_changed(), layer, cx, Self::apply_colors)
     }
 
     /// The whole page, `width` by `height`: it does not scroll.
@@ -453,7 +431,7 @@ impl Settings {
             .home
             .as_ref()
             .map_or(width / height, |(_, (w, h))| *w as f32 / *h as f32);
-        let picture = self.home_preview(tall, shape);
+        let picture = self.home_preview((tall * shape, tall));
         let below = div()
             .flex()
             .flex_col()
@@ -480,11 +458,29 @@ impl Settings {
         .into_any_element()
     }
 
-    /// Home over its wallpaper, `height` tall, in the screen's shape.
-    fn home_preview(&self, height: f32, shape: f32) -> Div {
+    /// The shape of the screen home was drawn for, wide by high.
+    pub(super) fn home_shape(&self) -> Option<f32> {
+        let (_, (w, h)) = self.theme_colors.home.as_ref()?;
+        Some(*w as f32 / *h as f32)
+    }
+
+    /// Home without its wallpaper, over whatever is under it.
+    pub(super) fn home_layer(&self) -> Option<AnyElement> {
+        let (file, _) = self.theme_colors.home.as_ref()?;
+        Some(
+            img(file.clone())
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .object_fit(ObjectFit::Fill)
+                .into_any_element(),
+        )
+    }
+
+    /// Home over its wallpaper, `width` by `height`.
+    pub(super) fn home_preview(&self, (width, height): (f32, f32)) -> Div {
         let state = &self.theme_colors;
-        let width = height * shape;
-        let corner = f32::from(dp(PREVIEW_CORNER));
         let wall = state.wall.as_ref().map(|(file, size)| {
             let [left, top, w, h] = state.placement.frame((width, height), *size);
             img(file.clone())
@@ -494,42 +490,10 @@ impl Settings {
                 .w(px(w))
                 .h(px(h))
                 .object_fit(ObjectFit::Fill)
+                .into_any_element()
         });
-        let home = state.home.as_ref().map(|(file, _)| {
-            img(file.clone())
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .object_fit(ObjectFit::Fill)
-        });
-        // Pictures are cut square: a frame in the page's colour rounds them.
-        let frame = div()
-            .absolute()
-            .top(px(-corner))
-            .left(px(-corner))
-            .right(px(-corner))
-            .bottom(px(-corner))
-            .rounded(px(2.0 * corner))
-            .border(px(corner))
-            .border_color(larks_look_gpui::backing(&self.look));
-        div()
-            .relative()
-            .flex_none()
-            .w(px(width))
-            .h(px(height))
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .overflow_hidden()
-                    .bg(solid(self.look.palette.raised))
-                    .children(wall)
-                    .children(home),
-            )
-            .child(frame)
+        let layers = wall.into_iter().chain(self.home_layer()).collect();
+        self.screen_card((width, height), f32::from(dp(PREVIEW_CORNER)), layers)
     }
 
     fn colors_sheet(&self, layer: Layer, cx: &mut Context<Self>) -> Div {
@@ -648,62 +612,34 @@ impl Settings {
     }
 
     fn colors_tabs(&self, layer: Layer, cx: &mut Context<Self>) -> Div {
-        let palette = &self.look.palette;
-        let tab = |id: &'static str, label: &'static str, glyph: Icon, to: ColorTab| {
-            let on = self.theme_colors.tab == to;
-            let color = solid(if on {
-                palette.foreground
-            } else {
-                palette.secondary
-            });
-            div()
-                .id(id)
-                .h(dp(40.))
-                .flex_auto()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(dp(9.))
-                .rounded_full()
-                .when(on, |tab| {
-                    tab.bg(solid(palette.track))
-                        .child(icon(glyph, dp(18.), color))
-                })
-                .text_color(color)
-                .text_size(dp(15.))
-                .font_weight(FontWeight::MEDIUM)
-                .child(say(label))
-        };
-        let mut tabs = Vec::new();
-        for (id, label, glyph, to) in [
-            (
-                "colors.tab.wallpaper",
-                "Wallpaper colors",
-                Icon::Frame,
-                ColorTab::Wallpaper,
-            ),
-            (
-                "colors.tab.other",
-                "Other colors",
-                Icon::Bucket,
-                ColorTab::Other,
-            ),
-        ] {
-            let tab = tab(id, label, glyph, to);
-            tabs.push(self.live(tab, layer.live(), cx, move |this, _, cx| {
+        let tab = |id, label, glyph, to: ColorTab| Tab {
+            id,
+            label,
+            glyph,
+            on: self.theme_colors.tab == to,
+            pick: Some(Rc::new(move |this: &mut Self, cx: &mut Context<Self>| {
                 this.theme_colors.tab = to;
                 cx.notify();
-            }));
-        }
-        div()
-            .mx(dp(17.5))
-            .h(dp(TABS_HEIGHT))
-            .px(dp(11.6))
-            .rounded_full()
-            .bg(solid(palette.control))
-            .flex()
-            .items_center()
-            .children(tabs)
+            })),
+        };
+        self.picker_tabs(
+            vec![
+                tab(
+                    "colors.tab.wallpaper",
+                    "Wallpaper colors",
+                    Icon::Frame,
+                    ColorTab::Wallpaper,
+                ),
+                tab(
+                    "colors.tab.other",
+                    "Other colors",
+                    Icon::Bucket,
+                    ColorTab::Other,
+                ),
+            ],
+            layer,
+            cx,
+        )
     }
 }
 

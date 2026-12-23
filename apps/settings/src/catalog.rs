@@ -1154,17 +1154,15 @@ icon: Icon::MainWallpaper,
 summary: "Colors, themed icons, app grid",
 content: Content::Settings(&[lead(&[item("style.wallpaper", "Wallpaper", Kind::Opens)
 .from(Source::Own).icon(Icon::Photos)]),
-section("Lock screen", &[item("style.clock", "Clock size", Kind::Slider(0.5))
-.from(Source::Range("lockScreen.clockScale", 0.65, 1.4)),
-link("style.shortcuts", "Shortcuts", "lockdisplay.shortcuts").detail("Left and right shortcut"),
-link("style.notifications", "Notifications", "notifications.lockscreen").detail("On the lock screen"),
-link("style.more", "More lock screen settings", "lockdisplay")]),
+section("Lock screen", &[item("style.clock", "Clock", Kind::Opens),
+link("style.shortcuts", "Shortcuts", "lockdisplay.shortcuts"),
+link("style.notifications", "Notifications on lock screen", "notifications.lockscreen").detail("Manage how notifications appear and what to show"),
+link("style.more", "More lock screen settings", "lockdisplay").detail("Privacy, Now Playing and more")]),
 section("Home screen", &[soon("style.pack", "Theme pack").detail("No theme"),
 item("style.accent", "Colors", Kind::Opens)
 .from(Source::Own),
 link("style.contrast", "Color contrast", "display.contrast"),
-soon("style.icons", "Icons").detail("Default"),
-link("style.grid", "App grid", "homescreen.grid")])]),
+soon("style.icons", "Icons").detail("Default")])]),
 },
 Page {
 id: "launcher",
@@ -1629,6 +1627,17 @@ const SCHEDULE_WORDS: &[&str] = &["none", "custom", "sun"];
 /// Pages not listed on their own, each opened by the row in its parent
 /// whose key is its id: (the parent's id, the page).
 static SUB_PAGES: &[(&str, Page)] = &[
+(
+"style",
+Page {
+id: "style.clock",
+title: "Clock",
+icon: Icon::Clock,
+summary: "The lock screen's clock",
+content: Content::Settings(&[lead(&[item("style.clock.size", "Clock size", Kind::Slider(0.5))
+.from(Source::Range("lockScreen.clockScale", 0.65, 1.4))])]),
+},
+),
 (
 "appdrawer",
 Page {
