@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use gpui::{
     Context, Div, Focusable, ObjectFit, SharedString, Stateful, StyledImage, Window, div, img,
-    prelude::*, px,
+    prelude::*,
 };
 use larks_look::words::{self, fill, tr};
 use larks_look_gpui::{Icon, dp};
@@ -74,7 +74,7 @@ impl Settings {
         self.storage.counting = Some(cx.spawn(async move |this, cx| {
             let home = cx.background_spawn(async { about::home_used() }).await;
             let _ = this.update(cx, |view, cx| {
-                view.storage.home = home;
+                view.storage.home = Some(home);
                 view.storage.counting = None;
                 cx.notify();
             });
@@ -98,19 +98,40 @@ impl Settings {
         match item.key {
             "time.auto" => self.clock.as_ref().is_some_and(|clock| clock.network),
             "android.run" => self.installed.larksdroid,
-            "display.rotate" => {
+            "display.rotation.use" => {
                 self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
             }
             "display.dark.use" => self.larks.prefs().is_none_or(|prefs| prefs.dark),
+            "themes.monet.wallpaper" => {
+                self.kept("appearance.accentSource") != Some(&serde_json::json!("custom"))
+            }
             _ => false,
         }
     }
 
     pub(super) fn own_flip(&mut self, item: &'static Item, cx: &mut Context<Self>) {
         match item.key {
+            "themes.monet.wallpaper" => {
+                let source = if self.own_on(item) {
+                    "custom"
+                } else {
+                    "wallpaper"
+                };
+                self.change(
+                    item.title,
+                    move |document| {
+                        crate::larks::put(
+                            document,
+                            "appearance.accentSource",
+                            serde_json::json!(source),
+                        )
+                    },
+                    cx,
+                );
+            }
             // Off holds the screen as it is now: the way it is turned is
             // Larks's to find, so none is given.
-            "display.rotate" => {
+            "display.rotation.use" => {
                 let on = !self.own_on(item);
                 self.change(
                     item.title,
@@ -233,6 +254,27 @@ impl Settings {
             "time.time" => Some(clock::time_text(&now, twenty_four).into()),
             // Its switch is on the row.
             "display.adaptive" => Some("".into()),
+            "display.timeout" => Some(self.timeout_shown()),
+            "display.rate" => Some(self.rate_shown()),
+            "display.rotation" => self.on_shown("display.rotation.use"),
+            "display.blurs" => self.on_shown("display.blurs.use"),
+            "general.accent" => Some(self.colors_summary()),
+            "notifications.lockscreen" => {
+                Some(self.shown(catalog::find("notifications.lockscreen.show")?))
+            }
+            "homescreen.grid" => Some(
+                format!(
+                    "{} × {}",
+                    self.shown(catalog::find("homescreen.grid.columns")?),
+                    self.shown(catalog::find("homescreen.grid.rows")?),
+                )
+                .into(),
+            ),
+            "appdrawer.hidden" => Some(match hidden_apps(self.kept(HIDDEN)).len() {
+                0 => tr("No hidden apps").into(),
+                1 => tr("1 app hidden").into(),
+                count => fill("{count} apps hidden", &[("count", &count.to_string())]).into(),
+            }),
             "display.dark" => self.schedule_shown("display.dark.use", "display.dark"),
             "display.nightlight" => {
                 self.schedule_shown("display.nightlight.use", "display.nightLight")
@@ -247,6 +289,9 @@ impl Settings {
     /// Opens the time zones, or asks for the date or the time.
     pub(super) fn own_open(&mut self, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
         match item.key {
+            "display.timeout" => self.choose_screen_off(cx),
+            "display.rate" => self.choose_rate(cx),
+            "general.accent" => self.open_aside(Screen::Colors, window, cx),
             "time.zone" if self.clock.is_some() => self.open(Screen::Zones, window, cx),
             "time.zone" => self.note(tr("The clock does not answer"), cx),
             "time.date" => self.ask_clock(true, None, window, cx),
@@ -254,6 +299,10 @@ impl Settings {
             key if daily(key).is_some() => self.ask_daily(item, None, window, cx),
             _ => {}
         }
+    }
+
+    fn on_shown(&self, key: &str) -> Option<SharedString> {
+        Some(tr(if self.on(catalog::find(key)?) { "On" } else { "Off" }).into())
     }
 
     /// The time of day kept at `path`, in minutes from midnight.
@@ -433,33 +482,44 @@ impl Settings {
         .detach();
     }
 
-    /// How full the storage is, then what fills it: the home folder, and
-    /// the system, everything else.
+    /// How full the storage is, then what fills it, as Android sorts it.
     pub(super) fn storage_page(&self) -> Vec<Div> {
         let Some((used, all)) = self.storage.used else {
             return Vec::new();
         };
         let home = self.storage.home;
-        let rows = [
-            (Icon::Person, "Your files", "The home folder", home),
+        let size = |bytes: Option<u64>| {
+            SharedString::from(bytes.map_or_else(|| tr("Counting…").to_owned(), about::bytes))
+        };
+        let kinds = [
+            (Icon::StorageOther, "Other", home.map(|home| home.other)),
+            (Icon::StorageVideos, "Videos", home.map(|home| home.videos)),
+            (Icon::StorageImages, "Images", home.map(|home| home.images)),
+            (Icon::StorageDocuments, "Documents", home.map(|home| home.documents)),
+            (Icon::StorageAudio, "Audio", home.map(|home| home.audio)),
+            (Icon::StorageBin, "Bin", home.map(|home| home.bin)),
             (
-                Icon::Settings,
+                Icon::StorageSystem,
                 "System",
-                "Everything else",
-                home.map(|home| used.saturating_sub(home)),
+                home.map(|home| used.saturating_sub(home.all())),
             ),
         ];
+        let waiting = |key: &'static str, glyph, title: &'static str, ends| {
+            self.faint(key, self.row(title, Some(glyph), title, None, ends), ends)
+        };
+        let count = kinds.len();
+        let rows = kinds.into_iter().enumerate().map(|(ix, (glyph, title, bytes))| {
+            let ends = (false, ix + 1 == count);
+            self.card(self.row(title, Some(glyph), title, Some(size(bytes)), ends), ends)
+        });
         vec![
             self.storage_island(used, all),
-            self.chip_row(tr("What uses it")),
-            self.rows_island(
-                rows.into_iter(),
-                |(glyph, title, detail, size), ends| {
-                    let size = size.map_or_else(|| tr("Counting…").to_owned(), about::bytes);
-                    self.row(title, Some(glyph), tr(title), Some(tr(detail).into()), ends)
-                        .child(self.value(size))
-                },
-            ),
+            self.cards()
+                .child(waiting("storage.free", Icon::StorageBin, "Free up space", (true, true))),
+            self.cards()
+                .pt(dp(10.))
+                .child(waiting("storage.apps", Icon::Apps, "Apps", (true, false)))
+                .children(rows),
         ]
     }
 
@@ -484,7 +544,6 @@ impl Settings {
         let mut parts = self.page(sections, layer, cx);
         let installed = &self.installed.apps;
         if !installed.is_empty() {
-            parts.push(self.chip_row(tr("Installed apps")));
             parts.push(self.rows_island(
                 installed.iter(),
                 |app, ends| self.app_row(app, ends),
@@ -493,8 +552,7 @@ impl Settings {
         parts
     }
 
-    /// The App drawer page: its settings, then each app with whether the
-    /// drawer shows it.
+    /// The Hidden apps page: each app with whether the drawer leaves it out.
     pub(super) fn drawer_page(
         &self,
         sections: &'static [Section],
@@ -507,12 +565,12 @@ impl Settings {
             return parts;
         }
         let hidden = hidden_apps(self.kept(HIDDEN));
-        parts.push(self.chip_row(tr("Apps in the drawer")));
+        parts.push(self.note_line(tr("Apps switched on are hidden from the drawer and its search")));
         parts.push(self.rows_island(
             installed.iter(),
             |app, ends| {
                 let shown = !hidden.contains(&app.id);
-                let row = self.app_row(app, ends).child(self.toggle(shown));
+                let row = self.app_row(app, ends).child(self.toggle(!shown));
                 let id = app.id.clone();
                 self.live(row, layer.live(), cx, move |this, _, cx| {
                     let id = id.clone();
@@ -527,8 +585,7 @@ impl Settings {
         parts
     }
 
-    pub(super) fn app_row(&self, app: &apps::App, (first, last): (bool, bool)) -> Stateful<Div> {
-        let radius = px(self.look.group_radius());
+    pub(super) fn app_row(&self, app: &apps::App, ends: (bool, bool)) -> Stateful<Div> {
         let picture = match &app.icon {
             Some(path) => img(path.clone())
                 .size_full()
@@ -536,16 +593,13 @@ impl Settings {
                 .into_any_element(),
             None => self.tile(Icon::Apps, APP_ICON).into_any_element(),
         };
-        div()
-            .id(SharedString::from(app.id.clone()))
+        self.card(div().id(SharedString::from(app.id.clone())), ends)
             .flex()
             .items_center()
             .gap(dp(ROW_GAP))
             .px(dp(ROW_PAD))
             .py(dp(ROW_FOOT))
             .min_h(dp(ROW_HEIGHT))
-            .when(first, |row| row.rounded_t(radius))
-            .when(last, |row| row.rounded_b(radius))
             .child(div().flex_none().size(dp(APP_ICON)).child(picture))
             .child(div().flex_1().min_w_0().truncate().child(app.name.clone()))
     }

@@ -132,19 +132,60 @@ pub fn storage(path: &str) -> Option<(u64, u64)> {
     (all > 0).then(|| (all.saturating_sub(free), all))
 }
 
-/// Bytes the files in the home folder take on its file system, as `du`
+/// Bytes in the home folder, by what the files are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HomeUse {
+    pub videos: u64,
+    pub images: u64,
+    pub documents: u64,
+    pub audio: u64,
+    pub bin: u64,
+    pub other: u64,
+}
+
+impl HomeUse {
+    pub fn all(&self) -> u64 {
+        self.videos + self.images + self.documents + self.audio + self.bin + self.other
+    }
+
+    fn of(&mut self, file: &std::path::Path) -> &mut u64 {
+        let end = file
+            .extension()
+            .and_then(|end| end.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match end.as_str() {
+            "mp4" | "mkv" | "webm" | "mov" | "avi" | "3gp" => &mut self.videos,
+            "jpg" | "jpeg" | "png" | "webp" | "gif" | "heic" | "avif" | "dng" | "svg" | "bmp" => {
+                &mut self.images
+            }
+            "pdf" | "txt" | "md" | "doc" | "docx" | "odt" | "xls" | "xlsx" | "ods" | "ppt"
+            | "pptx" | "odp" | "epub" | "csv" => &mut self.documents,
+            "mp3" | "ogg" | "oga" | "opus" | "flac" | "wav" | "m4a" | "aac" => &mut self.audio,
+            _ => &mut self.other,
+        }
+    }
+}
+
+/// What the files in the home folder take on its file system, as `du`
 /// counts them: links are not followed, other file systems mounted inside
 /// are left out. Takes a while on a full phone.
-pub fn home_used() -> Option<u64> {
+pub fn home_used() -> HomeUse {
     use std::os::unix::fs::MetadataExt;
-    let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
-    let device = std::fs::symlink_metadata(&home).ok()?.dev();
-    let mut used = 0;
+    let mut used = HomeUse::default();
+    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
+        return used;
+    };
+    let Ok(device) = std::fs::symlink_metadata(&home).map(|meta| meta.dev()) else {
+        return used;
+    };
+    let bin = home.join(".local/share/Trash");
     let mut folders = vec![home];
     while let Some(folder) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else {
             continue;
         };
+        let binned = folder.starts_with(&bin);
         for entry in entries.flatten() {
             let Ok(meta) = entry.metadata() else {
                 continue;
@@ -152,13 +193,21 @@ pub fn home_used() -> Option<u64> {
             if meta.dev() != device {
                 continue;
             }
-            used += meta.blocks() * 512;
+            let path = entry.path();
+            let bytes = meta.blocks() * 512;
+            if binned {
+                used.bin += bytes;
+            } else if meta.is_dir() {
+                used.other += bytes;
+            } else {
+                *used.of(&path) += bytes;
+            }
             if meta.is_dir() {
-                folders.push(entry.path());
+                folders.push(path);
             }
         }
     }
-    Some(used)
+    used
 }
 
 /// The first connected, enabled panel's preferred mode.

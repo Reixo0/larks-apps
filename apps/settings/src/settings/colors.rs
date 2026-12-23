@@ -83,8 +83,14 @@ impl Settings {
             .border(dp(1.))
             .border_color(solid(self.look.palette.secondary))
             .bg(paint(self.color_of(item)));
+        // EvolutionX says the seed by its number.
+        let detail = if item.key == "themes.monet.seed" {
+            Some(format!("#{:06X}", self.color_of(item) & 0x00ff_ffff).into())
+        } else {
+            self.detail(item)
+        };
         let row = row.child(
-            self.line(item.icon, item.title.into(), self.detail(item))
+            self.line(item.icon, item.title.into(), detail)
                 .child(swatch),
         );
         self.live(row, live, cx, move |this, window, cx| {

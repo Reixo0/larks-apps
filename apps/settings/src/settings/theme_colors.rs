@@ -1,766 +1,773 @@
-//! Android 17 "Colors" picker (Wallpaper colors + Other colors) and EvolutionX
-//! Evolver Monet customization (custom seed, theme style, color fidelity,
-//! contrast level).
+//! Android's Colours page: the wallpaper's colours and Android's own list
+//! under a picture of home. A choice only tints this page until Apply. The
+//! rest of EvolutionX's Monet settings is a page of The Evolver's (Themes).
 
-use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-use larks_look_gpui::{Icon, dp, island, say, solid};
-use gpui::{Context, Div, FontWeight, Stateful, div, prelude::*};
+use gpui::{
+    AnyElement, Context, Div, FontWeight, ObjectFit, PathBuilder, Stateful, div, img, point,
+    prelude::*, px,
+};
+use larks_look_gpui::{Icon, dp, icon, say, solid};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::parts::ROW_PAD;
-use super::{Layer, Settings};
-use crate::catalog::{Item, Kind, Source};
+use super::{GUTTER, INSET, Layer, Look, Settings, bar};
 use crate::larks;
+use crate::wallpaper::{self, Placement, Target};
 
-/// Android's GOOGLE_BLUE fallback when no wallpaper seed is available yet.
-const GOOGLE_BLUE: u32 = 0xff1b_6ef3;
+/// Evolver Monet theme styles (matches SDK `ShellPaletteStyle`), as the
+/// "Theme Style" choice lists them.
+pub const STYLES: [&str; 8] = [
+    "tonalSpot",
+    "vibrant",
+    "expressive",
+    "spritz",
+    "rainbow",
+    "fruitSalad",
+    "content",
+    "monochromatic",
+];
+pub const STYLE_NAMES: [&str; 8] = [
+    "Tonal Spot (Default)",
+    "Vibrant",
+    "Expressive",
+    "Spritz",
+    "Rainbow",
+    "Fruit Salad",
+    "Content",
+    "Monochromatic",
+];
 
-/// Static item used by EvolutionX's ColorPickerDialog for Custom Seed Color.
-static CUSTOM_SEED_ITEM: Item = Item {
-    key: "colors.custom_seed",
-    title: "Custom seed color",
-    detail: Some("Pick any seed color for Material You theming"),
-    icon: Some(Icon::Palette),
-    kind: Kind::Color(GOOGLE_BLUE),
-    source: Source::Color("appearance.customAccentColor"),
-    only: None,
-};
+/// The page's parts, dp: Android's, measured.
+const SWATCH: f32 = 54.0;
+const DISC: f32 = 41.0;
+const PREVIEW_HEIGHT: f32 = 502.5;
+const PREVIEW_CORNER: f32 = 8.0;
+const SHEET_HEIGHT: f32 = 186.0;
+const TABS_HEIGHT: f32 = 63.6;
+/// How long the page waits for home's picture, asking again meanwhile.
+const PICTURE_WAIT: Duration = Duration::from_millis(100);
+const PICTURE_TRIES: usize = 20;
+/// How long an applied look stays while the shell works out its palette.
+const APPLYING: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-pub(in crate::settings) enum ColorTab {
+enum ColorTab {
     #[default]
     Wallpaper,
     Other,
 }
 
-#[derive(Clone, Default)]
-pub(in crate::settings) struct ThemeColors {
-    pub(in crate::settings) tab: ColorTab,
-    pub(in crate::settings) use_lock: bool,
-    pub(in crate::settings) seeds: WallpaperSeeds,
-}
-
-#[derive(Clone, Default, Deserialize)]
-pub(in crate::settings) struct WallpaperSeeds {
-    #[serde(default)]
-    pub(in crate::settings) home: Vec<WallpaperSeedEntry>,
-    #[serde(default)]
-    pub(in crate::settings) lock: Vec<WallpaperSeedEntry>,
+/// What the shell offers (`publishWallpaperSeedsState`).
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Choices {
+    home: Vec<Choice>,
+    lock: Vec<Choice>,
+    other: Vec<Choice>,
 }
 
 #[derive(Clone, Deserialize)]
-pub(in crate::settings) struct WallpaperSeedEntry {
-    pub(in crate::settings) seed: u32,
+struct Choice {
     #[serde(default)]
-    pub(in crate::settings) dark: HashMap<String, [u32; 3]>,
-    #[serde(default)]
-    pub(in crate::settings) light: HashMap<String, [u32; 3]>,
-}
-
-/// One preset circle in Android 17's "Other colors" tab (PixelThemesStub
-/// `color_bundles` order).
-struct OtherBundle {
-    name: &'static str,
+    name: Option<String>,
     seed: u32,
-    style: &'static str,
-    /// Top half (primary), bottom-left (secondary), bottom-right (tertiary).
-    swatch: [u32; 3],
+    style: String,
+    /// The disc: its top half, bottom left and bottom right.
+    dark: [u32; 3],
+    light: [u32; 3],
+    roles: Value,
 }
 
-const OTHER_BUNDLES: &[OtherBundle] = &[
-    OtherBundle {
-        name: "Monochromatic",
-        seed: 0xff66_6666,
-        style: "monochromatic",
-        swatch: [0xffc6_c6c6, 0xff91_9191, 0xff47_4747],
-    },
-    OtherBundle {
-        name: "Red",
-        seed: 0xffff_b2b5,
-        style: "rainbow",
-        swatch: [0xffff_b2b5, 0xffe0_8b8f, 0xffc8_a27a],
-    },
-    OtherBundle {
-        name: "Orange",
-        seed: 0xffff_b868,
-        style: "rainbow",
-        swatch: [0xffff_b868, 0xffe0_a066, 0xffb8_b87a],
-    },
-    OtherBundle {
-        name: "Sun",
-        seed: 0xffa6_6800,
-        style: "tonalSpot",
-        swatch: [0xffff_ba4c, 0xffd9_c2a3, 0xffb3_cc9e],
-    },
-    OtherBundle {
-        name: "Yellow",
-        seed: 0xffe9_c44a,
-        style: "rainbow",
-        swatch: [0xffe9_c44a, 0xffc9_b875, 0xff9d_c691],
-    },
-    OtherBundle {
-        name: "Green",
-        seed: 0xffba_f293,
-        style: "rainbow",
-        swatch: [0xffba_f293, 0xff95_c984, 0xff81_c5b5],
-    },
-    OtherBundle {
-        name: "Carbon",
-        seed: 0xff0a_8758,
-        style: "tonalSpot",
-        swatch: [0xff7c_daa8, 0xffb5_ccb9, 0xffa2_cedb],
-    },
-    OtherBundle {
-        name: "Blue",
-        seed: 0xff96_cbff,
-        style: "rainbow",
-        swatch: [0xff96_cbff, 0xff8c_b0d8, 0xffb8_a8df],
-    },
-    OtherBundle {
-        name: "Classic",
-        seed: 0xff1a_73e8,
-        style: "tonalSpot",
-        swatch: [0xffff_ffff, 0xff1a_73e8, 0xffa8_c7fa],
-    },
-    OtherBundle {
-        name: "Indigo",
-        seed: 0xffcb_bfff,
-        style: "rainbow",
-        swatch: [0xffcb_bfff, 0xffb0_a6d9, 0xffd8_a5c8],
-    },
-    OtherBundle {
-        name: "Paper",
-        seed: 0xff74_6bc1,
-        style: "tonalSpot",
-        swatch: [0xffc8_bfff, 0xffc8_c3dc, 0xffeb_b8cf],
-    },
-    OtherBundle {
-        name: "Violet",
-        seed: 0xfff5_acfb,
-        style: "rainbow",
-        swatch: [0xfff5_acfb, 0xffd4_9bd8, 0xffe6_9e9c],
-    },
-    // FRUIT_SALAD two-colour bundles
-    OtherBundle {
-        name: "Yellow & red",
-        seed: 0xffff_eeb2,
-        style: "fruitSalad",
-        swatch: [0xffff_d97d, 0xffff_b4ab, 0xffe2_c28a],
-    },
-    OtherBundle {
-        name: "Green & orange",
-        seed: 0xffcc_ee99,
-        style: "fruitSalad",
-        swatch: [0xffb4_df7c, 0xffff_b868, 0xff9e_cc8c],
-    },
-    OtherBundle {
-        name: "Blue & green",
-        seed: 0xffb1_ebff,
-        style: "fruitSalad",
-        swatch: [0xff89_d5f5, 0xff9a_df9e, 0xff8f_c8d9],
-    },
-    OtherBundle {
-        name: "Purple & blue",
-        seed: 0xffeb_dcff,
-        style: "fruitSalad",
-        swatch: [0xffd2_bcff, 0xff96_cbff, 0xffb7_b8e8],
-    },
-    OtherBundle {
-        name: "Pink & indigo",
-        seed: 0xffff_d8eb,
-        style: "fruitSalad",
-        swatch: [0xffff_b1d8, 0xffbb_b0ff, 0xffe0_a8d0],
-    },
-];
+/// What Apply writes.
+#[derive(Clone, Debug, PartialEq)]
+struct Pick {
+    source: &'static str,
+    /// A colour of its own; the wallpaper's main one has none.
+    seed: Option<u32>,
+    style: String,
+}
 
-/// Evolver Monet theme styles (matches SDK `ShellPaletteStyle`).
-pub(super) const PALETTE_STYLES: &[(&str, &str)] = &[
-    ("tonalSpot", "Tonal spot"),
-    ("vibrant", "Vibrant"),
-    ("expressive", "Expressive"),
-    ("spritz", "Neutral (Spritz)"),
-    ("rainbow", "Rainbow"),
-    ("fruitSalad", "Fruit salad"),
-    ("content", "Content"),
-    ("monochromatic", "Monochromatic"),
-];
+#[derive(Default)]
+pub(super) struct ThemeColors {
+    tab: ColorTab,
+    choices: Choices,
+    /// The palette in use, for the other mode's preview.
+    current: Value,
+    /// Chosen but not applied, with its colours.
+    picked: Option<(Pick, Value)>,
+    dark: Option<bool>,
+    /// The accent just applied, until the shell's palette has it.
+    applied: Option<(u32, Instant)>,
+    wall: Option<(PathBuf, (u32, u32))>,
+    placement: Placement,
+    /// Home as the shell last drew it, with its size.
+    home: Option<(PathBuf, (u32, u32))>,
+}
 
-const CONTRAST_STEPS: &[(f64, &str)] = &[
-    (-0.5, "Low"),
-    (0.0, "Standard"),
-    (0.5, "Medium"),
-    (1.0, "High"),
-];
-
-fn seeds_state_path() -> Option<PathBuf> {
-    if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
-        if !xdg.is_empty() {
-            return Some(PathBuf::from(xdg).join("larks/wallpaper-seeds-v1.json"));
+impl ThemeColors {
+    /// The names of the colours, for the row that leads here.
+    pub(super) fn read() -> Self {
+        ThemeColors {
+            choices: read_choices(),
+            ..Default::default()
         }
     }
-    std::env::var_os("HOME")
-        .map(|home| PathBuf::from(home).join(".local/state/larks/wallpaper-seeds-v1.json"))
 }
 
-fn read_wallpaper_seeds() -> WallpaperSeeds {
-    let Some(path) = seeds_state_path() else {
-        return WallpaperSeeds::default();
-    };
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return WallpaperSeeds::default();
-    };
-    serde_json::from_str(&text).unwrap_or_default()
+fn choices_path() -> Option<PathBuf> {
+    std::env::var_os("XDG_STATE_HOME")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .map(|state| state.join("larks/wallpaper-seeds-v1.json"))
 }
 
-fn style_title(name: &str) -> &'static str {
-    PALETTE_STYLES
-        .iter()
-        .find(|&&(id, _)| id == name)
-        .map_or("Tonal spot", |&(_, label)| label)
+fn read_choices() -> Choices {
+    choices_path()
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
-/// 3-tone Android 17 Monet circle: top half primary, bottom-left secondary,
-/// bottom-right tertiary, with a rounded-square ring when selected.
-fn monet_circle(
-    id: impl Into<gpui::ElementId>,
-    swatch: [u32; 3],
-    selected: bool,
-    ring_color: u32,
-) -> Stateful<Div> {
-    let top = div()
-        .w(dp(42.))
-        .h(dp(21.))
-        .bg(solid(swatch[0] & 0x00ff_ffff));
-    let bottom = div()
-        .w(dp(42.))
-        .h(dp(21.))
-        .flex()
-        .child(div().w(dp(21.)).h(dp(21.)).bg(solid(swatch[1] & 0x00ff_ffff)))
-        .child(div().w(dp(21.)).h(dp(21.)).bg(solid(swatch[2] & 0x00ff_ffff)));
-    let disc = div()
-        .size(dp(42.))
-        .rounded_full()
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .child(top)
-        .child(bottom);
-
-    let mut frame = div()
-        .id(id)
-        .flex_none()
-        .size(dp(56.))
-        .rounded(dp(18.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .border(dp(2.5))
-        .child(disc);
-    if selected {
-        frame = frame.border_color(solid(ring_color & 0x00ff_ffff));
-    } else {
-        frame = frame.border_color(gpui::transparent_black());
+/// What tapping `choice` of `list` picks: the wallpaper's main colour stays
+/// with the wallpaper, any other is a colour of its own.
+fn pick(choice: &Choice, list: &[Choice], source: Option<&'static str>) -> Pick {
+    let follows = source.filter(|_| list.first().is_some_and(|main| main.seed == choice.seed));
+    Pick {
+        source: follows.unwrap_or("custom"),
+        seed: follows.is_none().then_some(choice.seed),
+        style: choice.style.clone(),
     }
-    frame
+}
+
+/// The pick `document` has; None when it is none the page could make.
+fn kept_pick(document: &Value) -> Option<Pick> {
+    let appearance = &document["appearance"];
+    if appearance["paletteFidelity"].as_bool() == Some(true) {
+        return None;
+    }
+    let source = match appearance["accentSource"].as_str() {
+        None | Some("wallpaper") => "wallpaper",
+        Some("lockWallpaper") => "lockWallpaper",
+        Some("custom") => "custom",
+        Some(_) => return None,
+    };
+    Some(Pick {
+        source,
+        seed: (source == "custom")
+            .then(|| appearance["customAccentColor"].as_u64())
+            .flatten()
+            .map(|argb| argb as u32),
+        style: appearance["paletteStyle"]
+            .as_str()
+            .unwrap_or("tonalSpot")
+            .to_owned(),
+    })
+}
+
+fn put_pick(document: &mut Value, pick: &Pick) {
+    larks::put(document, "appearance.accentSource", json!(pick.source));
+    if let Some(argb) = pick.seed {
+        larks::put(document, "appearance.customAccentColor", json!(argb as i64));
+    }
+    larks::put(document, "appearance.paletteStyle", json!(pick.style));
+    larks::put(document, "appearance.paletteFidelity", json!(false));
+}
+
+/// Three colours in a disc: a half over two quarters.
+fn disc(colors: [u32; 3]) -> gpui::Canvas<()> {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let radius = bounds.size.width / 2.0;
+            let radii = point(radius, radius);
+            let middle = bounds.center();
+            let west = point(middle.x - radius, middle.y);
+            let south = point(middle.x, middle.y + radius);
+            let east = point(middle.x + radius, middle.y);
+            // Clockwise from the left end, a colour each.
+            for (color, from, to) in [
+                (colors[0], west, east),
+                (colors[2], east, south),
+                (colors[1], south, west),
+            ] {
+                let mut part = PathBuilder::fill();
+                part.move_to(middle);
+                part.line_to(from);
+                part.arc_to(radii, px(0.), false, true, to);
+                part.close();
+                if let Ok(part) = part.build() {
+                    window.paint_path(part, solid(color & 0x00ff_ffff));
+                }
+            }
+        },
+    )
+}
+
+fn picture_folder() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(|runtime| PathBuf::from(runtime).join("larks/home-picture"))
 }
 
 impl Settings {
-    pub(super) fn read_theme_colors(&mut self) {
-        self.theme_colors.seeds = read_wallpaper_seeds();
-        let source = self
-            .kept("appearance.accentSource")
-            .and_then(Value::as_str)
-            .unwrap_or("wallpaper");
-        self.theme_colors.use_lock = source == "lockWallpaper" && !self.theme_colors.seeds.lock.is_empty();
+    /// Fills the page as it opens: what the shell offers, nothing chosen.
+    pub(super) fn read_theme_colors(&mut self, cx: &mut Context<Self>) {
+        let kept = self.kept_colors();
+        let state = &mut self.theme_colors;
+        state.choices = read_choices();
+        // It opens on the tab the colour in use is from.
+        let other = &state.choices.other;
+        let from_other = kept.is_some_and(|kept| {
+            other.iter().any(|choice| pick(choice, other, None) == kept)
+        });
+        state.tab = if from_other {
+            ColorTab::Other
+        } else {
+            ColorTab::Wallpaper
+        };
+        state.current = Look::material_colors();
+        state.picked = None;
+        state.dark = None;
+        state.home = None;
+        state.placement = wallpaper::placement(&Target::Home);
+        cx.spawn(async move |this, cx| {
+            let wall = cx
+                .background_spawn(async {
+                    let current = wallpaper::current(&Target::Home)?;
+                    let file = wallpaper::choices()
+                        .into_iter()
+                        .find(|choice| choice.resource == current)
+                        .and_then(|choice| choice.file)
+                        .or_else(|| current.strip_prefix("file:").map(PathBuf::from))?;
+                    wallpaper::preview(&file)
+                })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.theme_colors.wall = wall;
+                cx.notify();
+            });
+        })
+        .detach();
+        self.ask_home_picture(cx);
     }
 
-    /// Summary shown under "Colors" on the Wallpaper and style page.
-    pub(super) fn colors_summary(&self) -> gpui::SharedString {
-        let source = self
-            .kept("appearance.accentSource")
-            .and_then(Value::as_str)
-            .unwrap_or("wallpaper");
-        let style = self
-            .kept("appearance.paletteStyle")
-            .and_then(Value::as_str)
-            .unwrap_or("tonalSpot");
-        let fidelity = self
-            .kept("appearance.paletteFidelity")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let style_name = if fidelity {
-            "Fidelity"
-        } else {
-            style_title(style)
+    /// Asks the shell to draw home, and takes the picture once it is there.
+    /// Each has a name of its own: GPUI keeps pictures by their path.
+    fn ask_home_picture(&self, cx: &mut Context<Self>) {
+        let Some(folder) = picture_folder() else {
+            return;
         };
-        match source {
-            "wallpaper" => format!("Wallpaper colors · {style_name}").into(),
-            "lockWallpaper" => format!("Lock wallpaper · {style_name}").into(),
-            "custom" => {
-                let argb = self
-                    .kept("appearance.customAccentColor")
-                    .and_then(Value::as_u64)
-                    .map(|v| v as u32);
-                if let Some(argb) = argb {
-                    if let Some(bundle) = OTHER_BUNDLES
-                        .iter()
-                        .find(|b| b.seed == argb && b.style == style)
-                    {
-                        return bundle.name.into();
+        cx.spawn(async move |this, cx| {
+            let drawn = folder.join("home.png");
+            let _ = std::fs::remove_file(&drawn);
+            if std::fs::write(folder.join("request"), b"1").is_err() {
+                return;
+            }
+            for _ in 0..PICTURE_TRIES {
+                cx.background_executor().timer(PICTURE_WAIT).await;
+                if !drawn.exists() {
+                    continue;
+                }
+                for old in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+                    if old.file_name().to_string_lossy().starts_with("shown-") {
+                        let _ = std::fs::remove_file(old.path());
                     }
                 }
-                format!("Custom · {style_name}").into()
+                let stamp = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_millis());
+                let shown = folder.join(format!("shown-{stamp}.png"));
+                let size = image::image_dimensions(&drawn);
+                if let (Ok(size), Ok(())) = (size, std::fs::rename(&drawn, &shown)) {
+                    let _ = this.update(cx, |view, cx| {
+                        view.theme_colors.home = Some((shown, size));
+                        cx.notify();
+                    });
+                }
+                return;
             }
-            _ => style_name.into(),
+        })
+        .detach();
+    }
+
+    fn kept_dark(&self) -> bool {
+        self.larks.prefs().is_none_or(|prefs| prefs.dark)
+    }
+
+    fn kept_colors(&self) -> Option<Pick> {
+        self.larks.document.as_ref().and_then(kept_pick)
+    }
+
+    /// Whether Apply has something to do.
+    fn colors_changed(&self) -> bool {
+        let state = &self.theme_colors;
+        state
+            .picked
+            .as_ref()
+            .is_some_and(|(pick, _)| Some(pick) != self.kept_colors().as_ref())
+            || state.dark.is_some_and(|dark| dark != self.kept_dark())
+    }
+
+    /// The look of what is chosen, while it is not applied.
+    pub(super) fn colors_preview(&self) -> Option<Look> {
+        if !self.colors_changed() {
+            return None;
+        }
+        let state = &self.theme_colors;
+        let colors = state
+            .picked
+            .as_ref()
+            .map_or(&state.current, |(_, roles)| roles);
+        let dark = state.dark.unwrap_or_else(|| self.kept_dark());
+        Some(Look::preview(
+            self.larks.document.as_ref()?,
+            colors,
+            dark,
+        ))
+    }
+
+    /// Whether `look` is still the one from before Apply: Larks's settings
+    /// change first, the palette the shell makes from them a moment later.
+    pub(super) fn colors_outdated(&mut self, look: &Look) -> bool {
+        match self.theme_colors.applied {
+            Some((accent, at)) if accent != look.accent && at.elapsed() < APPLYING => true,
+            _ => {
+                self.theme_colors.applied = None;
+                false
+            }
         }
     }
 
-    fn apply_wallpaper_palette(
-        &mut self,
-        source: &'static str,
-        seed: Option<u32>,
-        style: &'static str,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_colors(&mut self, cx: &mut Context<Self>) {
+        let Some(look) = self.colors_preview() else {
+            return;
+        };
+        let picked = self.theme_colors.picked.take();
+        let dark = self.theme_colors.dark.take();
+        let accent = look.accent;
+        if let Some((_, roles)) = &picked {
+            self.theme_colors.current = roles.clone();
+        }
+        self.take_look(look, cx);
+        self.theme_colors.applied = Some((accent, Instant::now()));
         self.change(
             "Colors",
             move |document| {
-                larks::put(document, "appearance.accentSource", json!(source));
-                if let Some(argb) = seed {
-                    larks::put(document, "appearance.customAccentColor", json!(argb as i64));
+                if let Some((pick, _)) = &picked {
+                    put_pick(document, pick);
                 }
-                larks::put(document, "appearance.paletteStyle", json!(style));
-                larks::put(document, "appearance.paletteFidelity", json!(false));
+                if let Some(dark) = dark {
+                    let word = if dark { "preferDark" } else { "preferLight" };
+                    larks::put(document, "appearance.colorSchemePreference", json!(word));
+                }
             },
             cx,
         );
     }
 
-    pub(super) fn colors_screen(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
-        let live = layer.live();
-        let mut parts = Vec::new();
-
-        let source = self
-            .kept("appearance.accentSource")
-            .and_then(Value::as_str)
-            .unwrap_or("wallpaper");
-        let current_style = self
-            .kept("appearance.paletteStyle")
-            .and_then(Value::as_str)
-            .unwrap_or("tonalSpot");
-        let current_custom = self
-            .kept("appearance.customAccentColor")
-            .and_then(Value::as_u64)
-            .map(|v| v as u32)
-            .unwrap_or(GOOGLE_BLUE);
-        let dark_mode = self
-            .kept("appearance.colorSchemePreference")
-            .and_then(Value::as_str)
-            .unwrap_or("preferDark")
-            != "preferLight";
-        let fidelity = self
-            .kept("appearance.paletteFidelity")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let contrast = self
-            .kept("appearance.paletteContrast")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
-
-        let ring_color = self.look.accent;
-        let tab = self.theme_colors.tab;
-
-        // Tab switcher ("Wallpaper colors" | "Other colors")
-        let mut tab_pill = |id: &'static str, label: &'static str, target: ColorTab| {
-            let active = tab == target;
-            let pill = div()
-                .id(id)
-                .flex_1()
-                .h(dp(40.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(if active {
-                    solid(self.look.accent)
-                } else {
-                    gpui::transparent_black()
-                })
-                .child(
-                    div()
-                        .text_size(dp(14.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(solid(if active {
-                            self.look.on_accent
-                        } else {
-                            self.look.palette.secondary
-                        }))
-                        .child(say(label)),
-                );
-            if live && !active {
-                self.tappable(pill, cx, move |this, _, cx| {
-                    this.theme_colors.tab = target;
-                    cx.notify();
-                })
-            } else {
-                pill
-            }
+    /// Summary shown under "Colors" on the pages that lead here.
+    pub(super) fn colors_summary(&self) -> gpui::SharedString {
+        let Some(kept) = self.kept_colors() else {
+            return "Fidelity".into();
         };
-        parts.push(
-            island(&self.look).p(dp(4.)).child(
-                div()
-                    .flex()
-                    .gap(dp(4.))
-                    .child(tab_pill("colors.tab.wall", "Wallpaper colors", ColorTab::Wallpaper))
-                    .child(tab_pill("colors.tab.other", "Other colors", ColorTab::Other)),
-            ),
-        );
+        let style = STYLES
+            .iter()
+            .position(|&style| style == kept.style)
+            .map_or("Tonal Spot", |ix| {
+                STYLE_NAMES[ix].trim_end_matches(" (Default)")
+            });
+        match kept.source {
+            "wallpaper" => format!("Wallpaper colors · {style}").into(),
+            "lockWallpaper" => format!("Lock wallpaper · {style}").into(),
+            _ => self
+                .theme_colors
+                .choices
+                .other
+                .iter()
+                .find(|choice| Some(choice.seed) == kept.seed && choice.style == kept.style)
+                .and_then(|choice| choice.name.clone())
+                .unwrap_or_else(|| format!("Custom · {style}"))
+                .into(),
+        }
+    }
 
-        // Main Android 17 Colors card
-        let caption = match tab {
-            ColorTab::Wallpaper => "Icons, text, and more match colors in your wallpaper",
-            ColorTab::Other => "Choose any color for your icons, clock, and more",
+    /// The bar: X leaves things as they are, Apply keeps what is chosen.
+    pub(super) fn colors_top(&self, layer: Layer, cx: &mut Context<Self>) -> Div {
+        let ready = self.colors_changed();
+        let palette = &self.look.palette;
+        let (fill, text) = if ready {
+            (solid(self.look.accent), solid(self.look.on_accent))
+        } else {
+            (
+                solid(palette.foreground).opacity(0.1),
+                solid(palette.foreground).opacity(0.38),
+            )
         };
-        let mut card = island(&self.look)
-            .p(dp(16.))
+        let pill = div()
+            .id("colors.apply")
+            .flex_none()
+            .h(dp(48.))
+            .px(dp(16.))
+            .flex()
+            .items_center()
+            .rounded_full()
+            .bg(fill)
+            .text_color(text)
+            .text_size(dp(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .child(say("Apply"));
+        self.top_row()
+            .child(self.round_button("back", Icon::Close, layer, cx))
+            .child(self.title("Colors"))
+            .child(self.live(pill, layer.live() && ready, cx, |this, _, cx| {
+                this.apply_colors(cx)
+            }))
+    }
+
+    /// The whole page, `width` by `height`: it does not scroll.
+    pub(super) fn colors_screen(
+        &self,
+        (width, height): (f32, f32),
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let gutter = f32::from(dp(GUTTER));
+        let gap = f32::from(dp(8.));
+        let top = bar(&self.screen).content - INSET + f32::from(dp(14.));
+        let foot = f32::from(dp(8.4));
+        let controls = f32::from(dp(SHEET_HEIGHT)) + gap + f32::from(dp(TABS_HEIGHT));
+        // Turned on its side the picture goes beside the rest.
+        let wide = width > height;
+        let room = if wide {
+            height - INSET - top - foot
+        } else {
+            height - INSET - top - controls - foot - f32::from(dp(12.))
+        };
+        let tall = room.clamp(0.0, f32::from(dp(PREVIEW_HEIGHT)));
+        // The window is a little shorter than the screen home fills.
+        let shape = self
+            .theme_colors
+            .home
+            .as_ref()
+            .map_or(width / height, |(_, (w, h))| *w as f32 / *h as f32);
+        let picture = self.home_preview(tall, shape);
+        let below = div()
             .flex()
             .flex_col()
-            .gap(dp(14.))
+            .gap(px(gap))
+            .child(self.colors_sheet(layer, cx))
+            .child(self.colors_tabs(layer, cx));
+        let page = div()
+            .size_full()
+            .px(px(gutter))
+            .pt(px(top))
+            .pb(px(foot))
+            .flex()
+            .justify_between();
+        if wide {
+            page.gap(px(gutter))
+                .items_center()
+                .child(div().flex_none().child(picture))
+                .child(below.flex_1().min_w_0())
+        } else {
+            page.flex_col()
+                .child(div().flex().justify_center().child(picture))
+                .child(below)
+        }
+        .into_any_element()
+    }
+
+    /// Home over its wallpaper, `height` tall, in the screen's shape.
+    fn home_preview(&self, height: f32, shape: f32) -> Div {
+        let state = &self.theme_colors;
+        let width = height * shape;
+        let corner = f32::from(dp(PREVIEW_CORNER));
+        let wall = state.wall.as_ref().map(|(file, size)| {
+            let [left, top, w, h] = state.placement.frame((width, height), *size);
+            img(file.clone())
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(w))
+                .h(px(h))
+                .object_fit(ObjectFit::Fill)
+        });
+        let home = state.home.as_ref().map(|(file, _)| {
+            img(file.clone())
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .object_fit(ObjectFit::Fill)
+        });
+        // Pictures are cut square: a frame in the page's colour rounds them.
+        let frame = div()
+            .absolute()
+            .top(px(-corner))
+            .left(px(-corner))
+            .right(px(-corner))
+            .bottom(px(-corner))
+            .rounded(px(2.0 * corner))
+            .border(px(corner))
+            .border_color(larks_look_gpui::backing(&self.look));
+        div()
+            .relative()
+            .flex_none()
+            .w(px(width))
+            .h(px(height))
             .child(
                 div()
-                    .text_size(dp(14.))
-                    .text_color(solid(self.look.palette.secondary))
-                    .child(say(caption)),
-            );
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .overflow_hidden()
+                    .bg(solid(self.look.palette.raised))
+                    .children(wall)
+                    .children(home),
+            )
+            .child(frame)
+    }
 
-        match tab {
-            ColorTab::Wallpaper => {
-                if !self.theme_colors.seeds.lock.is_empty() {
-                    let use_lock = self.theme_colors.use_lock;
-                    let mut src_pill = |id: &'static str, label: &'static str, lock: bool| {
-                        let active = use_lock == lock;
-                        let pill = div()
-                            .id(id)
-                            .px(dp(14.))
-                            .h(dp(32.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .bg(if active {
-                                solid(self.look.accent)
-                            } else {
-                                solid(self.look.palette.control)
-                            })
-                            .child(
-                                div()
-                                    .text_size(dp(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(solid(if active {
-                                        self.look.on_accent
-                                    } else {
-                                        self.look.palette.secondary
-                                    }))
-                                    .child(say(label)),
-                            );
-                        if live && !active {
-                            self.tappable(pill, cx, move |this, _, cx| {
-                                this.theme_colors.use_lock = lock;
-                                cx.notify();
-                            })
-                        } else {
-                            pill
-                        }
-                    };
-                    card = card.child(
-                        div()
-                            .flex()
-                            .gap(dp(8.))
-                            .child(src_pill("colors.src.home", "Home wallpaper", false))
-                            .child(src_pill("colors.src.lock", "Lock wallpaper", true)),
-                    );
-                }
-
-                let active_source = if self.theme_colors.use_lock {
-                    "lockWallpaper"
+    fn colors_sheet(&self, layer: Layer, cx: &mut Context<Self>) -> Div {
+        let live = layer.live();
+        let state = &self.theme_colors;
+        let kept = self.kept_colors();
+        let dark = state.dark.unwrap_or_else(|| self.kept_dark());
+        let own_lock = kept
+            .as_ref()
+            .is_some_and(|pick| pick.source == "lockWallpaper")
+            && !state.choices.lock.is_empty();
+        let (caption, list, source) = match state.tab {
+            ColorTab::Wallpaper => (
+                "Icons, text and more match colors in your wallpaper",
+                if own_lock {
+                    &state.choices.lock
                 } else {
-                    "wallpaper"
-                };
-                let seed_list = if self.theme_colors.use_lock {
-                    &self.theme_colors.seeds.lock
-                } else {
-                    &self.theme_colors.seeds.home
-                };
-
-                const WALL_STYLES: &[&str] = &[
-                    "tonalSpot",
-                    "monochromatic",
-                    "spritz",
-                    "vibrant",
-                    "expressive",
-                ];
-
-                let mut circles: Vec<Stateful<Div>> = Vec::new();
-                if let Some(primary_entry) = seed_list.first() {
-                    let map = if dark_mode {
-                        &primary_entry.dark
-                    } else {
-                        &primary_entry.light
-                    };
-                    for (ix, &style_id) in WALL_STYLES.iter().enumerate() {
-                        let swatch = map
-                            .get(style_id)
-                            .copied()
-                            .unwrap_or([primary_entry.seed, primary_entry.seed, primary_entry.seed]);
-                        let selected =
-                            !fidelity && source == active_source && current_style == style_id;
-                        let circle = monet_circle(
-                            ("colors.wall.primary", ix),
-                            swatch,
-                            selected,
-                            ring_color,
-                        );
-                        let circle = if live {
-                            self.tappable(circle, cx, move |this, _, cx| {
-                                this.apply_wallpaper_palette(active_source, None, style_id, cx);
-                            })
-                        } else {
-                            circle
-                        };
-                        circles.push(circle);
-                    }
-                    // Additional extracted wallpaper seeds (2..4) as dynamic options
-                    for (ix, entry) in seed_list.iter().skip(1).enumerate() {
-                        let map = if dark_mode { &entry.dark } else { &entry.light };
-                        let swatch = map
-                            .get("tonalSpot")
-                            .copied()
-                            .unwrap_or([entry.seed, entry.seed, entry.seed]);
-                        let selected = !fidelity
-                            && source == "custom"
-                            && current_custom == entry.seed
-                            && current_style == "tonalSpot";
-                        let seed = entry.seed;
-                        let circle = monet_circle(
-                            ("colors.wall.extra", ix),
-                            swatch,
-                            selected,
-                            ring_color,
-                        );
-                        let circle = if live {
-                            self.tappable(circle, cx, move |this, _, cx| {
-                                this.apply_wallpaper_palette("custom", Some(seed), "tonalSpot", cx);
-                            })
-                        } else {
-                            circle
-                        };
-                        circles.push(circle);
-                    }
-                } else {
-                    // Fallback before shell has written wallpaper-seeds-v1.json
-                    let selected = source == active_source && current_style == "tonalSpot";
-                    let circle = monet_circle(
-                        "colors.wall.fallback",
-                        [GOOGLE_BLUE, 0xff56_5e71, 0xff70_5575],
-                        selected,
-                        ring_color,
-                    );
-                    let circle = if live {
-                        self.tappable(circle, cx, move |this, _, cx| {
-                            this.apply_wallpaper_palette(active_source, None, "tonalSpot", cx);
-                        })
-                    } else {
-                        circle
-                    };
-                    circles.push(circle);
-                }
-
-                card = card.child(div().flex().flex_wrap().gap(dp(8.)).children(circles));
-            }
-            ColorTab::Other => {
-                let circles = OTHER_BUNDLES.iter().enumerate().map(|(ix, bundle)| {
-                    let selected = !fidelity
-                        && source == "custom"
-                        && current_custom == bundle.seed
-                        && current_style == bundle.style;
-                    let circle =
-                        monet_circle(("colors.other", ix), bundle.swatch, selected, ring_color);
-                    if live {
-                        let seed = bundle.seed;
-                        let style = bundle.style;
-                        self.tappable(circle, cx, move |this, _, cx| {
-                            this.apply_wallpaper_palette("custom", Some(seed), style, cx);
-                        })
-                    } else {
-                        circle
-                    }
-                });
-                card = card.child(div().flex().flex_wrap().gap(dp(8.)).children(circles));
-            }
-        }
-        parts.push(card);
-
-        // Dark theme switch (right under the palette card, as in Android 17)
-        let dark_row = self
-            .row("colors.dark", None, "Dark theme", None, (true, true))
-            .child(self.toggle(dark_mode));
-        parts.push(self.cards().child(self.live(dark_row, live, cx, move |this, _, cx| {
-            let next = if dark_mode { "preferLight" } else { "preferDark" };
-            this.change(
-                "Dark theme",
-                move |document| {
-                    larks::put(document, "appearance.colorSchemePreference", json!(next));
+                    &state.choices.home
                 },
-                cx,
-            );
-        })));
-
-        // EvolutionX Evolver > Monet customization extras
-        parts.push(self.chip_row("Monet customization"));
-
-        // Custom seed color (opens EvolutionX ColorPickerDialog)
-        let custom_row = self.color_row(
-            &CUSTOM_SEED_ITEM,
-            self.card(div().id("colors.custom_seed"), (true, false))
-                .px(dp(ROW_PAD))
-                .py(dp(12.)),
-            live,
-            cx,
-        );
-
-        // Theme style selector pills
-        let style_pills = PALETTE_STYLES.iter().enumerate().map(|(ix, &(id, label))| {
-            let active = !fidelity && current_style == id;
-            let pill = div()
-                .id(("colors.style", ix))
-                .px(dp(12.))
-                .h(dp(34.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .bg(if active {
-                    solid(self.look.accent)
-                } else {
-                    solid(self.look.palette.control)
-                })
-                .child(
-                    div()
-                        .text_size(dp(13.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(solid(if active {
-                            self.look.on_accent
-                        } else {
-                            self.look.palette.foreground
-                        }))
-                        .child(say(label)),
-                );
-            if live && !active {
-                self.tappable(pill, cx, move |this, _, cx| {
-                    this.change(
-                        "Theme style",
-                        move |document| {
-                            larks::put(document, "appearance.paletteStyle", json!(id));
-                            larks::put(document, "appearance.paletteFidelity", json!(false));
-                        },
-                        cx,
-                    );
-                })
-            } else {
-                pill
-            }
+                Some(if own_lock { "lockWallpaper" } else { "wallpaper" }),
+            ),
+            ColorTab::Other => (
+                "Choose any color for your icons, clock and more",
+                &state.choices.other,
+                None,
+            ),
+        };
+        let shown = state.picked.as_ref().map(|(pick, _)| pick).or(kept.as_ref());
+        let swatches = list.iter().enumerate().map(|(ix, choice)| {
+            let pick = pick(choice, list, source);
+            let selected = shown == Some(&pick);
+            let disc = if dark { choice.dark } else { choice.light };
+            let swatch = self.swatch(("colors.swatch", ix), disc, selected);
+            let roles = choice.roles.clone();
+            self.live(swatch, live, cx, move |this, _, cx| {
+                this.theme_colors.picked = Some((pick.clone(), roles.clone()));
+                cx.notify();
+            })
         });
-        let style_block = self
-            .card(div().id("colors.style.row"), (false, false))
-            .px(dp(ROW_PAD))
-            .py(dp(12.))
+        let row = div()
+            .id(match state.tab {
+                ColorTab::Wallpaper => "colors.wallpaper-row",
+                ColorTab::Other => "colors.other-row",
+            })
+            .h(dp(SWATCH))
+            .w_full()
+            .overflow_x_scroll()
+            .flex()
+            .px(dp(20.))
+            .children(swatches);
+        let switch = div()
+            .id("colors.dark")
+            .h(dp(48.))
+            .px(dp(20.))
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(dp(16.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(say("Dark theme")),
+            )
+            .child(self.toggle(dark));
+        div()
+            .h(dp(SHEET_HEIGHT))
+            .rounded(dp(28.))
+            .overflow_hidden()
+            .bg(solid(self.look.palette.raised))
             .flex()
             .flex_col()
-            .gap(dp(10.))
-            .child(div().child(say("Theme style")))
-            .child(div().flex().flex_wrap().gap(dp(8.)).children(style_pills));
-
-        // Color fidelity switch
-        let fidelity_row = self
-            .row(
-                "colors.fidelity",
-                None,
-                "Color fidelity",
-                Some("Preserve the original seed color more accurately".into()),
-                (false, false),
+            .child(
+                div()
+                    .h(dp(52.))
+                    .pt(dp(18.))
+                    .px(dp(16.))
+                    .text_center()
+                    .truncate()
+                    .text_size(dp(12.))
+                    .child(say(caption)),
             )
-            .child(self.toggle(fidelity));
-        let fidelity_row = self.live(fidelity_row, live, cx, move |this, _, cx| {
-            let next = !fidelity;
-            this.change(
-                "Color fidelity",
-                move |document| {
-                    larks::put(document, "appearance.paletteFidelity", json!(next));
-                },
-                cx,
-            );
-        });
+            .child(row)
+            .child(
+                div()
+                    .pt(dp(12.))
+                    .child(self.live(switch, live, cx, move |this, _, cx| {
+                        this.theme_colors.dark = Some(!dark);
+                        cx.notify();
+                    })),
+            )
+    }
 
-        // Contrast level selector
-        let contrast_pills = CONTRAST_STEPS.iter().enumerate().map(|(ix, &(value, label))| {
-            let active = (contrast - value).abs() < 0.15;
-            let pill = div()
-                .id(("colors.contrast", ix))
-                .flex_1()
-                .h(dp(34.))
-                .rounded_full()
+    /// One colour: its disc, in a rounded ring once it is the chosen one.
+    fn swatch(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        [top, left, right]: [u32; 3],
+        selected: bool,
+    ) -> Stateful<Div> {
+        let ring = if selected {
+            solid(self.look.accent)
+        } else {
+            gpui::transparent_black()
+        };
+        div()
+            .id(id)
+            .flex_none()
+            .size(dp(SWATCH))
+            .rounded(dp(20.))
+            .border(dp(3.))
+            .border_color(ring)
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(disc([top, left, right]).size(dp(DISC)))
+    }
+
+    fn colors_tabs(&self, layer: Layer, cx: &mut Context<Self>) -> Div {
+        let palette = &self.look.palette;
+        let tab = |id: &'static str, label: &'static str, glyph: Icon, to: ColorTab| {
+            let on = self.theme_colors.tab == to;
+            let color = solid(if on {
+                palette.foreground
+            } else {
+                palette.secondary
+            });
+            div()
+                .id(id)
+                .h(dp(40.))
+                .flex_auto()
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(if active {
-                    solid(self.look.accent)
-                } else {
-                    solid(self.look.palette.control)
+                .gap(dp(9.))
+                .rounded_full()
+                .when(on, |tab| {
+                    tab.bg(solid(palette.track))
+                        .child(icon(glyph, dp(18.), color))
                 })
-                .child(
-                    div()
-                        .text_size(dp(13.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(solid(if active {
-                            self.look.on_accent
-                        } else {
-                            self.look.palette.foreground
-                        }))
-                        .child(say(label)),
-                );
-            if live && !active {
-                self.tappable(pill, cx, move |this, _, cx| {
-                    this.change(
-                        "Contrast level",
-                        move |document| {
-                            larks::put(document, "appearance.paletteContrast", json!(value));
-                        },
-                        cx,
-                    );
-                })
-            } else {
-                pill
-            }
-        });
-        let contrast_block = self
-            .card(div().id("colors.contrast.row"), (false, true))
-            .px(dp(ROW_PAD))
-            .py(dp(12.))
+                .text_color(color)
+                .text_size(dp(15.))
+                .font_weight(FontWeight::MEDIUM)
+                .child(say(label))
+        };
+        let mut tabs = Vec::new();
+        for (id, label, glyph, to) in [
+            (
+                "colors.tab.wallpaper",
+                "Wallpaper colors",
+                Icon::Frame,
+                ColorTab::Wallpaper,
+            ),
+            (
+                "colors.tab.other",
+                "Other colors",
+                Icon::Bucket,
+                ColorTab::Other,
+            ),
+        ] {
+            let tab = tab(id, label, glyph, to);
+            tabs.push(self.live(tab, layer.live(), cx, move |this, _, cx| {
+                this.theme_colors.tab = to;
+                cx.notify();
+            }));
+        }
+        div()
+            .mx(dp(17.5))
+            .h(dp(TABS_HEIGHT))
+            .px(dp(11.6))
+            .rounded_full()
+            .bg(solid(palette.control))
             .flex()
-            .flex_col()
-            .gap(dp(10.))
-            .child(div().child(say("Contrast level")))
-            .child(div().flex().gap(dp(6.)).children(contrast_pills));
+            .items_center()
+            .children(tabs)
+    }
+}
 
-        parts.push(
-            self.cards()
-                .child(custom_row)
-                .child(style_block)
-                .child(fidelity_row)
-                .child(contrast_block),
-        );
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        parts
+    fn choice(seed: u32, style: &str) -> Choice {
+        Choice {
+            name: None,
+            seed,
+            style: style.to_owned(),
+            dark: [0; 3],
+            light: [0; 3],
+            roles: Value::Null,
+        }
+    }
+
+    #[test]
+    fn the_main_color_stays_with_the_wallpaper() {
+        let list = [
+            choice(1, "tonalSpot"),
+            choice(1, "vibrant"),
+            choice(2, "tonalSpot"),
+        ];
+        let main = pick(&list[1], &list, Some("lockWallpaper"));
+        assert_eq!((main.source, main.seed), ("lockWallpaper", None));
+        let second = pick(&list[2], &list, Some("wallpaper"));
+        assert_eq!((second.source, second.seed), ("custom", Some(2)));
+        assert_eq!(pick(&list[0], &list, None).seed, Some(1));
+    }
+
+    #[test]
+    fn what_apply_writes_is_what_is_read_back() {
+        for pick in [
+            Pick {
+                source: "lockWallpaper",
+                seed: None,
+                style: "vibrant".into(),
+            },
+            Pick {
+                source: "custom",
+                seed: Some(0xfff9_b7a3),
+                style: "tonalSpot".into(),
+            },
+        ] {
+            let mut document = json!({"appearance": {"paletteFidelity": true}});
+            assert_eq!(kept_pick(&document), None);
+            put_pick(&mut document, &pick);
+            assert_eq!(kept_pick(&document), Some(pick));
+        }
+    }
+
+    #[test]
+    fn the_shells_file_is_read() {
+        let file = json!({
+            "home": [{"seed": 4_278_190_081_u32, "style": "tonalSpot", "dark": [1, 2, 3],
+                "light": [4, 5, 6], "roles": {"system_primary_dark": 1}}],
+            "lock": [],
+            "other": [{"name": "Dune", "seed": 7, "style": "tonalSpot", "dark": [1, 2, 3],
+                "light": [4, 5, 6], "roles": {}}],
+        });
+        let choices: Choices = serde_json::from_value(file).unwrap();
+        assert_eq!(choices.home[0].light, [4, 5, 6]);
+        assert_eq!(choices.other[0].name.as_deref(), Some("Dune"));
     }
 }

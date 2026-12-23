@@ -437,16 +437,6 @@ impl Settings {
             }
             Kind::Color(_) => self.color_row(item, row, live, cx),
             Kind::Info(value) => row.child(line(item.title.into(), Some(value.into()))),
-            Kind::Action(_) => {
-                let row = row.child(
-                    line(item.title.into(), detail)
-                        .text_color(solid(self.look.accent_text))
-                        .font_weight(FontWeight::SEMIBOLD),
-                );
-                self.live(row, live, cx, move |this, window, cx| {
-                    this.act(item, window, cx)
-                })
-            }
         }
     }
 

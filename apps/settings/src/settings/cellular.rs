@@ -13,7 +13,7 @@ use std::time::Duration;
 use larks_look_gpui::{Icon, dp, island};
 use gpui::{Context, Div, SharedString, Window, prelude::*};
 
-use super::parts::{Fill, Hue, ROW_PAD};
+use super::parts::{Fill, Lead, ROW_PAD};
 use super::{Dialog, Layer, Settings};
 use crate::mobile::{self, Data, Link, Modem, Refusal};
 use crate::{about, catalog, clock, wifi};
@@ -425,7 +425,7 @@ impl Settings {
         let row = self
             .nav_row(
                 "airplane",
-                (Icon::Airplane, Hue::of("network")),
+                (Icon::AirplaneMode, Lead::of("airplane")),
                 "Airplane mode",
                 tr(if on { "On" } else { "Off" }),
                 ends,

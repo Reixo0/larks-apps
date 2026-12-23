@@ -56,6 +56,11 @@ The handset in Calls is the Material icon `call` (Apache 2.0).
 Inside the apps, the icons are Google's [Material Symbols](https://github.com/google/material-design-icons)
 (Rounded, filled), under the Apache License 2.0, kept in
 `libraries/larks-look-gpui/LICENSE-material-symbols`.
+The ones in `libraries/larks-look-gpui/icons` come from the Settings app of the
+Android Open Source Project and Evolution X, under the same license; those of
+`a11y-reader`, `a11y-speak`, `a11y-menu`, `a11y-voice`, `a11y-switch`,
+`at-a-glance`, `buttons`, `dock`, `home-screen`, `profiles`, `quick-share`,
+`rules` and `wellbeing` are drawn for Larks.
 
 The apps are set in Google Sans Flex, installed as a system font from
 `fonts/google-sans-flex`, unmodified, under the SIL Open Font License 1.1 kept

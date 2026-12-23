@@ -1,62 +1,89 @@
-//! The Battery page: the level and what the battery is doing, then how worn
-//! it is. Everything comes from UPower as a fresh `battery::State`; nothing
+//! The Battery page, the level and what the battery is doing, and Battery
+//! information, how worn it is. Everything comes from UPower as a fresh `battery::State`; nothing
 //! here changes the phone.
 
 use larks_look::words::{fill, tr};
 use std::time::Duration;
 
-use larks_look_gpui::{Icon, island};
-use gpui::{Context, Div, SharedString, prelude::*};
+use larks_look_gpui::Icon;
+use gpui::{Context, Div, SharedString};
 
 use super::{Layer, Settings};
 use crate::battery::{Battery, Charge};
 use crate::catalog::Section;
 
 impl Settings {
-    /// The Battery page's islands, top to bottom: the level, then the
-    /// battery's details.
+    /// The battery and whether a charger is in, or what stands on a page
+    /// about it without one; nothing before it is read.
+    fn read_battery(&self) -> Result<(&Battery, bool), Vec<Div>> {
+        let power = &self.power;
+        if !power.read {
+            return Err(Vec::new());
+        }
+        let Some(state) = &power.state else {
+            return Err(vec![self.missing(
+                Icon::Battery,
+                "Battery is not available",
+                "UPower, which reads the battery, does not run on this phone",
+            )]);
+        };
+        match &state.battery {
+            Some(battery) => Ok((battery, state.plugged)),
+            None => Err(vec![self.missing(
+                Icon::Battery,
+                "No battery",
+                "This device runs on its charger",
+            )]),
+        }
+    }
+
+    /// The Battery page: the level over its bar and what the battery is
+    /// doing, then the settings.
     pub(super) fn battery_page(
         &self,
         sections: &'static [Section],
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
-        let power = &self.power;
-        if !power.read {
-            return Vec::new();
-        }
-        let Some(state) = &power.state else {
-            return vec![self.missing(
-                Icon::Battery,
-                "Battery is not available",
-                "UPower, which reads the battery, does not run on this phone",
-            )];
+        let (battery, plugged) = match self.read_battery() {
+            Ok(read) => read,
+            Err(said) => return said,
         };
-        let Some(battery) = &state.battery else {
-            return vec![self.missing(
-                Icon::Battery,
-                "No battery",
-                "This device runs on its charger",
-            )];
-        };
-        let level = self.row(
-            "level",
-            Some(Icon::Battery),
+        let mut parts = vec![self.gauge(
             percent(battery.level),
-            Some(doing(battery, state.plugged).into()),
-            (true, true),
-        );
-        let mut parts = vec![island(&self.look).child(level)];
+            doing(battery, plugged),
+            None,
+            battery.level as f32 / 100.0,
+        )];
+        parts.extend(self.sections(sections, false, layer, cx));
+        parts
+    }
 
+    /// The Battery information page: what the battery says of itself.
+    pub(super) fn battery_info_page(&self) -> Vec<Div> {
+        let battery = match self.read_battery() {
+            Ok((battery, _)) => battery,
+            Err(said) => return said,
+        };
         let mut details: Vec<(&str, String)> = Vec::new();
+        if let Some(technology) = battery.technology {
+            details.push(("Technology", technology.to_owned()));
+        }
         if let Some(health) = battery.health {
             details.push(("Health", percent(health)));
         }
-        if let Some(cycles) = battery.cycles {
-            details.push(("Charge cycles", cycles.to_string()));
-        }
         if let Some(celsius) = battery.temperature {
             details.push(("Temperature", format!("{celsius:.1} °C")));
+        }
+        if battery.volts > 0.0 {
+            details.push(("Voltage", format!("{:.2} V", battery.volts)));
+        }
+        if battery.design > 0.0 {
+            details.push(("Design capacity", format!("{:.1} Wh", battery.design)));
+        }
+        details.push(("Maximum capacity", format!("{:.1} Wh", battery.full)));
+        if let Some(cycles) = battery.cycles {
+            details.push(("Charge cycles", cycles.to_string()));
         }
         if battery.power > 0.0 {
             let title = match battery.charge {
@@ -65,16 +92,9 @@ impl Settings {
             };
             details.push((title, format!("{:.2} W", battery.power)));
         }
-        if !details.is_empty() {
-            parts.push(self.chip_row("Battery"));
-            parts.push(
-                self.rows_island(details.into_iter(), |(title, value), ends| {
-                    self.row(title, None, title, Some(value.into()), ends)
-                }),
-            );
-        }
-        parts.extend(self.sections(sections, false, layer, cx));
-        parts
+        vec![self.rows_island(details.into_iter(), |(title, value), ends| {
+            self.row(title, None, title, Some(value.into()), ends)
+        })]
     }
 
     /// Battery's line under its title on the home screen.

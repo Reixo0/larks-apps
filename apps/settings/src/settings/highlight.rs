@@ -194,16 +194,16 @@ mod tests {
 
     #[test]
     fn the_part_is_the_sections_title() {
-        let page = catalog::page("homescreen").unwrap();
+        let page = catalog::page("display.rotation").unwrap();
         let Content::Settings(sections) = page.content else {
-            panic!("home settings are a list");
+            panic!("the page is a list");
         };
-        let (_, part) = find(page, "homescreen.optlock").unwrap();
+        let (_, part) = find(page, "display.rotation.r90").unwrap();
         let titles: Vec<Option<&str>> = sections
             .iter()
             .flat_map(|section| section.title.map(Some).into_iter().chain([None]))
             .collect();
-        assert_eq!(titles[part], Some("Show in the home options menu"));
+        assert_eq!(titles[part], Some("Rotation modes"));
     }
 
     #[test]

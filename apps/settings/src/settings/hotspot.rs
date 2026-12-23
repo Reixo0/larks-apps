@@ -203,7 +203,12 @@ impl Settings {
         )
     }
 
-    pub(super) fn hotspot_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+    pub(super) fn hotspot_page(
+        &self,
+        sections: &'static [crate::catalog::Section],
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Vec<Div> {
         let live = layer.live() && !self.hotspot.busy;
         let mut parts = Vec::new();
 
@@ -256,7 +261,6 @@ impl Settings {
         });
         parts.push(gpui::div().child(power_row));
 
-        parts.push(self.chip_row("Configuration"));
         let ssid_row = self
             .row(
                 "hotspot-ssid",
@@ -286,7 +290,7 @@ impl Settings {
             .row(
                 "hotspot-band",
                 None,
-                "AP band",
+                "Speed and compatibility",
                 Some("2.4 GHz (channel 6) · 5 GHz AP is blocked by Wi-Fi world regdomain".into()),
                 (false, true),
             );
@@ -299,6 +303,8 @@ impl Settings {
                 .child(self.separator())
                 .child(band_row),
         );
+
+        parts.extend(self.sections(sections, false, layer, cx));
 
         if self.hotspot.active {
             parts.push(self.chip_row("Connected devices"));

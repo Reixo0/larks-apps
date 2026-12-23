@@ -143,6 +143,13 @@ impl Settings {
 
     fn own_picked(&self, item: &Item) -> Option<usize> {
         match item.key {
+            "display.contrast" | "style.contrast" => {
+                let level = self
+                    .kept("appearance.paletteContrast")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0);
+                catalog::CONTRAST_LEVELS.iter().position(|&each| each == level)
+            }
             "security.lock" => self
                 .lock
                 .pin_length
@@ -183,10 +190,13 @@ impl Settings {
         if item.key == "sound.output" {
             return self.speaker_shown();
         }
-        if let Source::Page(_) = item.source {
+        if matches!(item.source, Source::Page(_) | Source::Fixed)
+            || item.key == "themes.monet"
+            || item.key == "themes.monet.pick"
+        {
             return item.detail.unwrap_or_default().into();
         }
-        if item.key == "style.accent" || item.key == "display.colors" {
+        if item.key == "style.accent" {
             return self.colors_summary();
         }
         if item.key == "style.wallpaper" {
@@ -213,7 +223,7 @@ impl Settings {
         if item.key == "statusbar.customcarrier" {
             return self.carrier_shown();
         }
-        if item.key == "statusbar.dateformat" {
+        if item.key == "statusbar.clock.dateformat" {
             return self.date_shown();
         }
         if item.key == "statusbar.logo.image" {
@@ -230,7 +240,7 @@ impl Settings {
             return shown;
         }
         let (Kind::Choice(options, _) | Kind::Segmented(options, _)) = item.kind else {
-            return SharedString::default();
+            return item.detail.unwrap_or_default().into();
         };
         match (self.picked(item), item.key) {
             (Some(ix), _) => options[ix].into(),
@@ -367,6 +377,16 @@ impl Settings {
                     );
                 }
                 "language.system" => self.set_language(option, cx),
+                "display.contrast" | "style.contrast" => {
+                    let level = catalog::CONTRAST_LEVELS[option];
+                    self.change(
+                        item.title,
+                        move |document| {
+                            larks::put(document, "appearance.paletteContrast", json!(level))
+                        },
+                        cx,
+                    )
+                }
                 _ => {}
             },
             _ => {}
@@ -378,7 +398,7 @@ impl Settings {
         let (Kind::Choice(options, _) | Kind::Segmented(options, _)) = item.kind else {
             return;
         };
-        if item.key == "statusbar.dateformat" {
+        if item.key == "statusbar.clock.dateformat" {
             return self.choose_date_format(item, cx);
         }
         if item.key == "statusbar.clockchip" || item.key == "statusbar.logo.style" {
@@ -399,11 +419,10 @@ impl Settings {
 
     pub(super) fn act(&mut self, item: &'static Item, window: &mut Window, cx: &mut Context<Self>) {
         match item.kind {
-            Kind::Action(said) => self.note(said, cx),
             Kind::Opens if item.key == "style.wallpaper" => {
                 self.open(Screen::Wallpapers, window, cx)
             }
-            Kind::Opens if item.key == "display.colors" => {
+            Kind::Opens if item.key == "themes.monet.pick" => {
                 self.open_aside(Screen::Colors, window, cx)
             }
             Kind::Opens if let Source::Sound(kind) = item.source => {

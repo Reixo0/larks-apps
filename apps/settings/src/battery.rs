@@ -52,6 +52,12 @@ pub struct Battery {
     pub cycles: Option<u32>,
     /// °C.
     pub temperature: Option<f64>,
+    pub volts: f64,
+    /// Watt hours it holds when full, now and new.
+    pub full: f64,
+    pub design: f64,
+    /// What its cells are.
+    pub technology: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -145,6 +151,15 @@ fn battery(devices: &[Device]) -> Option<Battery> {
             .map(|device| device.number("Temperature"))
             .filter(|&celsius| celsius != 0.0)
             .reduce(f64::max),
+        volts: batteries[0].number("Voltage"),
+        full,
+        design,
+        technology: match batteries[0].get::<u32>("Technology") {
+            Some(1) => Some("Li-ion"),
+            Some(2) => Some("Li-poly"),
+            Some(3) => Some("LiFePO4"),
+            _ => None,
+        },
     })
 }
 

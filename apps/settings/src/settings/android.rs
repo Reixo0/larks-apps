@@ -18,7 +18,7 @@ use gpui::{
 };
 
 use super::page::FAINT;
-use super::parts::{Fill, Hue, ROW_GAP, ROW_PAD};
+use super::parts::{Fill, Lead, ROW_GAP, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::apps::{self, App};
 use crate::catalog::Section;
@@ -582,7 +582,7 @@ impl Settings {
     ) -> Stateful<Div> {
         let row = self.nav_row(
             "android-own-settings",
-            (Icon::Settings, Hue::of("android")),
+            (Icon::Settings, Lead::of("android")),
             "Android settings",
             tr("Permissions, accounts and default apps for Android apps"),
             ends,

@@ -55,23 +55,64 @@ impl Hue {
     const PURPLE: Self = Self(0xD9BAFD, 0xEEDCFE, 0x5629A4);
     const GREY: Self = Self(0xC7C7C7, 0xE3E3E3, 0x474747);
 
-    /// The hue of the page with id `id`, as Android's page of that kind has
-    /// it.
+    const RED: Self = Self(0xFFB3AE, 0xFFDADC, 0x8A1A16);
+}
+
+/// What a page's card starts with.
+#[derive(Clone, Copy)]
+pub(super) enum Lead {
+    /// Its icon on a coloured circle.
+    Circle(Hue),
+    /// Its icon alone, as a setting has it.
+    Plain,
+    Nothing,
+}
+
+impl Lead {
+    /// What Android's page of the kind of `id` starts with.
     pub(super) fn of(id: &str) -> Self {
-        match id {
-            "evolver" | "network" | "wifi" | "mobile" | "hotspot" | "vpn" | "bluetooth"
-            | "monitor" | "themes" => Self::SKY,
-            "apps" | "lockscreen" | "about" | "launcher" | "general" | "homescreen" | "glance"
-            | "dock" | "appdrawer" | "folders" => Self::BLUE,
-            "security" | "privacy" => Self::CYAN,
-            "battery" | "android" => Self::GREEN,
-            "storage" => Self::YELLOW,
-            "display" | "style" | "powermenu" | "lights" => Self::ORANGE,
-            "notifications" | "sound" | "statusbar" | "quicksettings" => Self::PINK,
-            "accessibility" | "gamemode" | "slider" | "gestures" => Self::PURPLE,
-            _ => Self::GREY,
-        }
+        Self::Circle(match id {
+            // Pages listed inside Network and internet, and in Lawnchair.
+            "wifi" | "mobile" | "tethering" | "datasaver" | "vpn" | "dns" | "airplane"
+            | "general" | "homescreen" | "glance" | "dock" | "appdrawer" | "folders"
+            | "homesearch" | "homegestures" => return Self::Plain,
+            "mobilesecurity" => return Self::Nothing,
+            "evolver" | "network" | "hotspot" | "bluetooth" | "monitor" | "themes"
+            | "connected" => Hue::SKY,
+            "apps" | "lockscreen" | "launcher" => Hue::BLUE,
+            "security" | "privacy" | "securityprivacy" | "accounts" | "location"
+            | "wellbeing" | "parental" => Hue::CYAN,
+            "battery" | "android" => Hue::GREEN,
+            "storage" | "misc" => Hue::YELLOW,
+            "display" | "style" | "powermenu" | "lights" | "alerts" => Hue::ORANGE,
+            "notifications" | "sound" | "statusbar" | "quicksettings" | "modes" => Hue::PINK,
+            "safety" => Hue::RED,
+            "accessibility" | "gamemode" | "slider" => Hue::PURPLE,
+            _ => Hue::GREY,
+        })
     }
+}
+
+/// The disc Android's accessibility rows have under a white icon.
+fn disc(glyph: Icon) -> Option<u32> {
+    Some(match glyph {
+        Icon::AccessReader => 0x683CB7,
+        Icon::AccessSpeak => 0x5161BC,
+        Icon::AccessMagnify => 0xF50D60,
+        Icon::AccessMenu => 0x3AA757,
+        Icon::AccessVoice => 0x185ABC,
+        Icon::AccessSwitch => 0x146C2E,
+        Icon::AccessText
+        | Icon::AccessMotion
+        | Icon::AccessTiming
+        | Icon::AccessControls
+        | Icon::AccessCaption
+        | Icon::AccessCaptioning
+        | Icon::AccessFlash
+        | Icon::AccessHearing
+        | Icon::AccessAudio => 0x5F6368,
+        _ => return None,
+    })
 }
 
 /// What a button looks like.
@@ -159,6 +200,17 @@ impl Settings {
 
     /// Back, on a circle of its own.
     pub(super) fn back_button(&self, layer: Layer, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.round_button("back", Icon::Back, layer, cx)
+    }
+
+    /// The button at the bar's start, which goes back.
+    pub(super) fn round_button(
+        &self,
+        id: &'static str,
+        glyph: Icon,
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let circle = div()
             .size(dp(40.))
             .flex()
@@ -167,12 +219,12 @@ impl Settings {
             .rounded_full()
             .bg(solid(self.look.palette.control))
             .child(icon(
-                Icon::Back,
+                glyph,
                 dp(ICON),
                 solid(self.look.palette.foreground),
             ));
         let button = div()
-            .id("back")
+            .id(id)
             .flex_none()
             .size(dp(TOUCH))
             .flex()
@@ -334,7 +386,18 @@ impl Settings {
             .w(dp(CIRCLE))
             .flex()
             .justify_center()
-            .child(icon(glyph, dp(24.), solid(self.look.palette.secondary)))
+            .child(match disc(glyph) {
+                Some(disc) => div()
+                    .size(dp(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(solid(disc))
+                    .child(icon(glyph, dp(18.), solid(0xFFFFFF)))
+                    .into_any_element(),
+                None => icon(glyph, dp(24.), solid(self.look.palette.secondary)).into_any_element(),
+            })
     }
 
     /// A page's icon on its coloured circle.
@@ -375,11 +438,11 @@ impl Settings {
             }))
     }
 
-    /// A card that leads to a page: its circle, its title and what it holds.
+    /// A card that leads to a page: its icon, its title and what it holds.
     pub(super) fn nav_row(
         &self,
         id: impl Into<gpui::ElementId>,
-        (glyph, hue): (Icon, Hue),
+        (glyph, lead): (Icon, Lead),
         title: impl Into<SharedString>,
         detail: impl Into<SharedString>,
         ends: (bool, bool),
@@ -392,7 +455,11 @@ impl Settings {
             .px(dp(ROW_PAD))
             .py(dp(ROW_FOOT))
             .min_h(dp(ROW_HEIGHT))
-            .child(self.circle(glyph, hue))
+            .children(match lead {
+                Lead::Circle(hue) => Some(self.circle(glyph, hue)),
+                Lead::Plain => Some(self.plain_icon(glyph)),
+                Lead::Nothing => None,
+            })
             .child(self.text_column(title, Some(detail.into())));
         self.card(row, ends)
     }

@@ -457,11 +457,35 @@ impl Look {
     /// The look of Android 17's Settings: its surfaces tinted by the
     /// wallpaper, flat cards on them, and their corners.
     pub fn material(self) -> Self {
-        let colors = palette_path()
+        self.with_material(&Self::material_colors())
+    }
+
+    /// The colours in use, as the shell keeps them for [`Self::material`]:
+    /// `system_<role>_<dark|light>`.
+    pub fn material_colors() -> Value {
+        palette_path()
             .and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or(Value::Null);
-        self.with_material(&colors)
+            .unwrap_or(Value::Null)
+    }
+
+    /// How apps would look under `settings` with `colors` in place of the
+    /// ones in use, light or dark.
+    pub fn preview(settings: &Value, colors: &Value, dark: bool) -> Self {
+        let mut settings = settings.clone();
+        let (preference, mode) = if dark {
+            ("preferDark", "dark")
+        } else {
+            ("preferLight", "light")
+        };
+        if !settings["appearance"].is_object() {
+            settings["appearance"] = Value::Object(Default::default());
+        }
+        settings["appearance"]["colorSchemePreference"] = preference.into();
+        let accent = colors[format!("system_primary_{mode}")]
+            .as_u64()
+            .map(|argb| (argb & 0xFF_FFFF) as u32);
+        Self::from_settings_and_wallpaper(&settings, accent).with_material(colors)
     }
 
     fn with_material(mut self, colors: &Value) -> Self {
@@ -872,6 +896,25 @@ mod tests {
         let moving = Look::from_settings(&Value::Null).tween_at(start, 100, 200);
         assert_eq!(moving.progress(start), 0.0);
         assert_eq!(moving.progress(start + Duration::from_millis(200)), 0.5);
+    }
+
+    #[test]
+    fn a_preview_takes_other_colors_and_the_other_mode() {
+        let colors = serde_json::json!({
+            "system_primary_light": 0xFF00_6781_u32,
+            "system_primary_dark": 0xFF67_CFFF_u32,
+            "system_on_primary_dark": 0xFF00_3344_u32,
+            "system_surface_bright_dark": 0xFF00_3044_u32,
+        });
+        let kept = serde_json::json!({"appearance": {"colorSchemePreference": "preferLight"}});
+        let look = Look::preview(&kept, &colors, true);
+        assert_eq!(look.accent, 0x67CFFF);
+        assert_eq!(look.on_accent, 0x003344);
+        assert_eq!(look.palette.raised, 0x003044);
+        assert!(look.appearance == Appearance::Dark);
+        let look = Look::preview(&Value::Null, &colors, false);
+        assert_eq!(look.accent, 0x006781);
+        assert!(look.appearance == Appearance::Light);
     }
 
     #[test]

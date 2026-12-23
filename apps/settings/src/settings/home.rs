@@ -6,7 +6,7 @@ use gpui::{Context, Div, SharedString, div, prelude::*};
 use larks_look::words::fill;
 use larks_look_gpui::{Icon, dp, say, solid};
 
-use super::parts::Hue;
+use super::parts::Lead;
 use super::{Layer, Screen, Settings};
 use crate::catalog::{self, Content, GROUPS, Page};
 
@@ -54,7 +54,7 @@ impl Settings {
                 Content::Wifi => self.wifi_summary(),
                 Content::Mobile => self.mobile_summary(),
                 Content::Bluetooth => self.bluetooth_summary(),
-                Content::Hotspot => self.hotspot_summary(),
+                Content::Hotspot(_) => self.hotspot_summary(),
                 Content::Vpn => self.vpn_summary(),
                 Content::Battery(_) => self.battery_summary(),
                 Content::About => self.about_summary(),
@@ -62,6 +62,7 @@ impl Settings {
                 Content::Android(_) => Some(self.android_summary()),
                 Content::Monitor(_) => self.monitor_summary(),
                 Content::Gaming => self.gaming_summary(),
+                Content::Settings(_) if page.id == "tethering" => self.hotspot_summary(),
                 Content::Pages(_)
                 | Content::Settings(_)
                 | Content::Privacy(_)
@@ -72,7 +73,9 @@ impl Settings {
                 | Content::Lights
                 | Content::Slider
                 | Content::KeyboardLanguages
-                | Content::Hidden(_)
+                | Content::BatteryInfo
+                | Content::Permissions
+                | Content::Location
                 | Content::Unavailable => None,
             };
             let summary = summary.unwrap_or(page.summary.into());
@@ -92,7 +95,7 @@ impl Settings {
     ) -> gpui::Stateful<Div> {
         let row = self.nav_row(
             page.id,
-            (page.icon, Hue::of(page.id)),
+            (page.icon, Lead::of(page.id)),
             page.title,
             detail,
             ends,
@@ -117,9 +120,12 @@ impl Settings {
                 || larks_look::words::translate(text).is_some_and(|shown| shown.contains(query))
         };
         let pages: Vec<&'static Page> = catalog::listed()
+            .filter(|page| !matches!(page.content, Content::Unavailable))
             .filter(|page| has(page.title) || has(page.summary))
             .collect();
         let settings: Vec<_> = catalog::items()
+            // What the phone does not have yet is not found.
+            .filter(|(_, _, item)| !matches!(item.source, catalog::Source::Fixed))
             .filter(|(_, _, item)| has(item.title) || item.detail.is_some_and(has))
             .collect();
         // Rows that are not settings of the catalog.
@@ -158,7 +164,7 @@ impl Settings {
                         Some(section) => format!("{} · {}", say(page.title), say(section)),
                         None => say(page.title).to_string(),
                     };
-                    let glyph = (page.icon, Hue::of(page.id));
+                    let glyph = (page.icon, Lead::of(page.id));
                     let row = self.nav_row(item.key, glyph, item.title, place, ends);
                     self.live(row, layer.live(), cx, move |this, window, cx| {
                         this.open(Screen::Page(page), window, cx)

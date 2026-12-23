@@ -22,7 +22,7 @@ use std::path::PathBuf;
 
 use larks_look::words::fill;
 use larks_look_gpui::Icon;
-use gpui::{Context, Div, SharedString, prelude::*};
+use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px};
 use serde_json::{Map, Value};
 
 use super::page::FAINT;
@@ -182,74 +182,138 @@ impl State {
 }
 
 impl Settings {
+    /// Privacy controls: the first section, then Controls, which starts with
+    /// the camera's and the microphone's switches.
     pub(super) fn privacy_page(
         &self,
         sections: &'static [Section],
         layer: Layer,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
-        let state = &self.privacy;
-        let live = layer.live() && state.present;
-        let mut parts = vec![self.first_title("Access")];
-        parts.push(self.rows_island(
-            KINDS.iter().enumerate(),
-            |(ix, &(kind, title, glyph, _)), ends| {
-                let on = state.on(kind);
-                let detail: SharedString = if !state.present {
-                    "Not on this phone yet".into()
-                } else if !on {
-                    "Off for every app".into()
-                } else if !state.using[ix].is_empty() {
-                    let using: Vec<String> = state.using[ix]
-                        .iter()
-                        .map(|app| self.app_name(kind, app))
-                        .collect();
-                    fill("In use by {apps}", &[("apps", &using.join(", "))]).into()
-                } else {
-                    "For all apps".into()
-                };
-                let row = self
-                    .row(kind, glyph, title, Some(detail), ends)
-                    .child(self.toggle(on))
-                    .when(!state.present, |row| row.opacity(FAINT));
-                self.live(row, live, cx, move |this, _, cx| {
-                    this.privacy.set(kind, !on);
-                    this.keep_privacy(cx);
-                })
-            },
-        ));
+        let (first, rest) = sections.split_at(1);
+        let mut parts = self.sections(first, false, layer, cx);
+        for section in rest {
+            parts.extend(section.title.map(|title| self.chip_row(title)));
+            let count = section.items.len();
+            let cards = self
+                .cards()
+                .child(self.access_row(0, "Camera access", (true, false), layer, cx))
+                .child(self.access_row(1, "Microphone access", (false, false), layer, cx));
+            parts.push(cards.children(section.items.iter().enumerate().map(
+                |(ix, item)| self.setting(item, false, ix + 1 == count, layer, cx),
+            )));
+        }
+        parts
+    }
 
-        for (ix, &(kind, _, _, chip)) in KINDS.iter().enumerate() {
-            let apps = &state.seen[ix];
-            if !state.present || !state.on(kind) || apps.is_empty() {
-                continue;
-            }
-            parts.push(self.chip_row(chip));
+    /// The switch of kind `ix` for every app.
+    fn access_row(
+        &self,
+        ix: usize,
+        title: &'static str,
+        ends: (bool, bool),
+        layer: Layer,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let state = &self.privacy;
+        let (kind, ..) = KINDS[ix];
+        let on = state.on(kind);
+        let detail: SharedString = if !state.present {
+            "Not on this phone yet".into()
+        } else if !on {
+            "Off for every app".into()
+        } else if !state.using[ix].is_empty() {
+            let using: Vec<String> = state.using[ix]
+                .iter()
+                .map(|app| self.app_name(kind, app))
+                .collect();
+            fill("In use by {apps}", &[("apps", &using.join(", "))]).into()
+        } else {
+            "For all apps".into()
+        };
+        let row = self
+            .row(kind, None, title, Some(detail), ends)
+            .child(self.toggle(on));
+        if !state.present {
+            return self.faint((kind, 0usize), row, ends);
+        }
+        let row = self.live(row, layer.live(), cx, move |this, _, cx| {
+            this.privacy.set(kind, !on);
+            this.keep_privacy(cx);
+        });
+        self.card(row, ends)
+    }
+
+    /// The apps that asked for kind `ix`, each with its switch. Programs
+    /// that are not apps, such as the sound server, are left out.
+    fn asked(&self, ix: usize, layer: Layer, cx: &mut Context<Self>) -> Option<Div> {
+        let state = &self.privacy;
+        let (kind, ..) = KINDS[ix];
+        let apps: Vec<_> = state.seen[ix]
+            .iter()
+            .filter_map(|app| Some((app, self.installed_app(kind, app)?)))
+            .collect();
+        if !state.present || apps.is_empty() {
+            return None;
+        }
+        // Off for every app, their own switches rest.
+        let live = layer.live() && state.on(kind);
+        Some(self.rows_island(apps.into_iter(), |(app, installed), ends| {
+            let on = state.app_on(kind, app);
+            let row = self
+                .app_row(installed, ends)
+                .child(self.toggle(on))
+                .when(!state.on(kind), |row| row.opacity(FAINT));
+            let app = app.clone();
+            self.live(row, live, cx, move |this, _, cx| {
+                this.privacy.set_app(kind, &app, !on);
+                this.keep_privacy(cx);
+            })
+        }))
+    }
+
+    /// The Permission manager: the apps of each kind.
+    pub(super) fn permissions_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+        let mut parts = Vec::new();
+        for (ix, &(_, title, ..)) in KINDS.iter().enumerate() {
+            parts.push(if parts.is_empty() {
+                self.first_title(title)
+            } else {
+                self.chip_row(title)
+            });
             parts.push(
-                self.rows_island(apps.iter(), |app, ends| {
-                    let on = state.app_on(kind, app);
-                    let row = match self.installed_app(kind, app) {
-                        Some(installed) => self.app_row(installed, ends),
-                        None => self.row(
-                            SharedString::from(format!("{kind}.{app}")),
-                            None,
-                            app.clone(),
-                            None,
-                            ends,
-                        ),
-                    }
-                    .child(self.toggle(on));
-                    let app = app.clone();
-                    self.live(row, live, cx, move |this, _, cx| {
-                        this.privacy.set_app(kind, &app, !on);
-                        this.keep_privacy(cx);
-                    })
-                }),
+                self.asked(ix, layer, cx)
+                    .unwrap_or_else(|| self.note_line("No app has asked for it")),
             );
         }
-
-        parts.extend(self.sections(sections, false, layer, cx));
         parts
+    }
+
+    /// The Location page: its switch, then the apps that asked for it.
+    pub(super) fn location_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+        let state = &self.privacy;
+        let on = state.on("location");
+        let row = self.main_switch("location", "Use location", None, on && state.present);
+        let row = if state.present {
+            self.live(row, layer.live(), cx, move |this, _, cx| {
+                this.privacy.set("location", !on);
+                this.keep_privacy(cx);
+            })
+        } else {
+            row.opacity(FAINT)
+        };
+        let still = |key: &'static str, title: &'static str, detail: &'static str, ends| {
+            self.faint((key, 0usize), self.row(key, None, title, Some(detail.into()), ends), ends)
+        };
+        vec![
+            div().child(row),
+            self.chip_row("Recent access"),
+            self.asked(2, layer, cx)
+                .unwrap_or_else(|| self.note_line("No app has asked for it")),
+            self.cards()
+                .pt(px(10.))
+                .child(still("location.services", "Location services", "Accuracy, earthquake alerts", (true, true))),
+        ]
     }
 
     /// The installed app the service names `app` for `kind`: by desktop id

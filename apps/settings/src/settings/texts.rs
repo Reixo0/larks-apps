@@ -93,7 +93,7 @@ impl Settings {
     /// `pattern` as today's date, in the date style's case.
     fn date_sample(&self, pattern: &str) -> String {
         let date = java_date(pattern, &clock::now());
-        match catalog::find("statusbar.datestyle").and_then(|item| self.picked(item)) {
+        match catalog::find("statusbar.clock.datestyle").and_then(|item| self.picked(item)) {
             Some(1) => date.to_lowercase(),
             Some(2) => date.to_uppercase(),
             _ => date,

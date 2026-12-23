@@ -72,7 +72,7 @@ fn megabytes(bytes: u64) -> String {
 
 /// The languages page, where Add keyboard and a language page go back to.
 pub(super) fn languages_screen() -> Screen {
-    catalog::sub_page("language.languages").map_or(Screen::Home, Screen::Page)
+    catalog::sub_page("keyboard.languages").map_or(Screen::Home, Screen::Page)
 }
 
 impl Settings {
@@ -80,7 +80,7 @@ impl Settings {
     /// keyboard also asks for the list of downloads, once.
     pub(super) fn read_languages(&mut self, cx: &mut Context<Self>) {
         self.languages.installed = keyboard::installed();
-        if !self.screen.is_page("language.languages") {
+        if !self.screen.is_page("keyboard.languages") {
             self.languages.editing = false;
             self.languages.marked.clear();
             self.languages.dragging = None;
@@ -232,7 +232,7 @@ impl Settings {
 
     /// Ends Edit, as Back does while it is on; true when it was.
     pub(super) fn stop_editing_languages(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.languages.editing || !self.screen.is_page("language.languages") {
+        if !self.languages.editing || !self.screen.is_page("keyboard.languages") {
             return false;
         }
         self.languages.editing = false;

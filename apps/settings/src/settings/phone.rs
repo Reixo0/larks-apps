@@ -210,30 +210,45 @@ impl Settings {
     /// What is used of the storage, in words and as a bar.
     pub(super) fn storage_island(&self, used: u64, all: u64) -> Div {
         let filled = (used as f32 / all as f32).clamp(0.0, 1.0);
-        island(&self.look)
+        self.gauge(about::bytes(used), "used", Some(fill("{size} total", &[("size", &about::bytes(all))])), filled)
+    }
+
+    /// Android's reading at the top of Storage and Battery: a big number and
+    /// what it is of, over a thick bar `filled` so far.
+    pub(super) fn gauge(
+        &self,
+        big: String,
+        small: impl Into<SharedString>,
+        end: Option<String>,
+        filled: f32,
+    ) -> Div {
+        div()
             .flex()
             .flex_col()
-            .gap(dp(10.))
+            .gap(dp(12.))
             .px(dp(ROW_PAD))
-            .py(dp(14.))
+            .pt(dp(8.))
+            .pb(dp(16.))
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(fill("{size} used", &[("size", &about::bytes(used))]))
-                    .child(self.value(fill("of {size}", &[("size", &about::bytes(all))]))),
+                    .items_baseline()
+                    .gap(dp(8.))
+                    .child(div().text_size(dp(45.)).line_height(dp(52.)).child(big))
+                    .child(div().flex_1().child(say(small)))
+                    .children(end.map(|end| self.value(end))),
             )
             .child(
                 div()
                     .w_full()
-                    .h(dp(6.))
+                    .h(dp(16.))
                     .rounded_full()
+                    .overflow_hidden()
                     .bg(control_fill(&self.look))
                     .child(
                         div()
                             .h_full()
-                            .w(gpui::relative(filled))
+                            .w(gpui::relative(filled.clamp(0.0, 1.0)))
                             .rounded_full()
                             .bg(solid(self.look.accent)),
                     ),

@@ -33,6 +33,7 @@ mod sounds;
 mod system;
 mod texts;
 mod theme_colors;
+pub use theme_colors::{STYLE_NAMES, STYLES};
 mod vpn;
 mod wallpapers;
 
@@ -598,7 +599,7 @@ struct Storage {
     /// Bytes used and in all where the home folder is.
     used: Option<(u64, u64)>,
     /// Bytes in the home folder, once counted.
-    home: Option<u64>,
+    home: Option<about::HomeUse>,
     /// Counting them.
     counting: Option<Task<()>>,
 }
@@ -962,7 +963,7 @@ impl Settings {
                 lock: wallpaper::own_lock(),
                 ..Wallpapers::default()
             },
-            theme_colors: theme_colors::ThemeColors::default(),
+            theme_colors: theme_colors::ThemeColors::read(),
             _display: cx.spawn(async move |this, cx| Self::follow_display(this, cx).await),
             reading_panel: None,
             sounds: sounds::Sounds::default(),
@@ -1015,6 +1016,9 @@ impl Settings {
     }
 
     fn take_look(&mut self, look: Look, cx: &mut Context<Self>) {
+        if self.colors_outdated(&look) {
+            return;
+        }
         self.font = gpui::font(look.font_family(&cx.text_system().all_font_names()));
         for input in [
             &self.search,
@@ -1210,8 +1214,8 @@ impl Settings {
         if self.screen.is_page("storage") {
             self.read_storage(cx);
         }
-        if self.screen.is_page("language.languages")
-            || self.screen.is_page("language")
+        if self.screen.is_page("keyboard.languages")
+            || self.screen.is_page("keyboard")
             || matches!(
                 self.screen,
                 Screen::KeyboardLanguage { .. } | Screen::AddKeyboard | Screen::AddLanguage { .. }
@@ -1219,8 +1223,8 @@ impl Settings {
         {
             self.read_languages(cx);
         }
-        if self.screen.is_page("apps")
-            || self.screen.is_page("appdrawer")
+        if self.screen.is_page("apps.all")
+            || self.screen.is_page("appdrawer.hidden")
             || self.screen.is_page("slider")
             || self.screen.is_page("notifications.history")
         {
@@ -1229,7 +1233,10 @@ impl Settings {
         if self.screen.is_page("notifications.history") {
             self.read_history(cx);
         }
-        if self.screen.is_page("privacy") {
+        if ["privacy", "permissions", "location"]
+            .iter()
+            .any(|page| self.screen.is_page(page))
+        {
             self.read_privacy(cx);
         }
         if self.screen.is_page("security") {
@@ -1247,7 +1254,7 @@ impl Settings {
             self.read_densities(cx);
         }
         match self.screen {
-            Screen::Colors => self.read_theme_colors(),
+            Screen::Colors => self.read_theme_colors(cx),
             Screen::Wallpapers => {
                 let target = match self.wallpapers.target {
                     wallpaper::Target::Lock => wallpaper::Target::Lock,
@@ -1268,7 +1275,7 @@ impl Settings {
                 self.read_files(None, cx)
             }
             Screen::Sounds(kind) => self.read_sounds(kind, cx),
-            Screen::Page(page) if matches!(page.content, Content::Hotspot) => {
+            Screen::Page(page) if matches!(page.content, Content::Hotspot(_)) => {
                 self.refresh_hotspot(cx)
             }
             Screen::Page(page) if matches!(page.content, Content::Vpn) => self.refresh_vpn(cx),
@@ -1596,7 +1603,10 @@ impl Settings {
                 Content::Wifi => self.wifi_page(layer, cx),
                 Content::Mobile => self.mobile_page(layer, cx),
                 Content::Bluetooth => self.bluetooth_page(layer, cx),
-                Content::Hotspot => self.hotspot_page(layer, cx),
+                Content::Hotspot(sections) => self.hotspot_page(sections, layer, cx),
+                Content::BatteryInfo => self.battery_info_page(),
+                Content::Permissions => self.permissions_page(layer, cx),
+                Content::Location => self.location_page(layer, cx),
                 Content::Vpn => self.vpn_page(layer, cx),
                 Content::Battery(sections) => self.battery_page(sections, layer, cx),
                 Content::Display(sections) => self.display_page(sections, layer, cx),
@@ -1612,7 +1622,7 @@ impl Settings {
                 Content::History(sections) => self.history_page(sections, layer, cx),
                 Content::Android(sections) => self.android_page(sections, layer, cx),
                 Content::Monitor(sections) => self.monitor_page(sections, layer, cx),
-                Content::Hidden(_) | Content::Unavailable => Vec::new(),
+                Content::Unavailable => Vec::new(),
             },
             Screen::SavedNetworks => self.saved_networks(layer, cx),
             Screen::Network { id, .. } => self.network(id, layer, cx),
@@ -1620,7 +1630,7 @@ impl Settings {
             Screen::Wallpapers | Screen::MonitorWallpapers => {
                 self.wallpapers_screen(width, layer, cx)
             }
-            Screen::Colors => self.colors_screen(layer, cx),
+            Screen::Colors => Vec::new(),
             Screen::WallpaperFiles { .. } | Screen::LogoFiles | Screen::QsHeaderFiles => {
                 self.files_screen(width, layer, cx)
             }
@@ -1639,6 +1649,9 @@ impl Settings {
         if layer.live() {
             self.follow_highlight(&scroll, now);
         }
+        let height = self.window_pixels.1 as f32 / self.scale;
+        let colors = (*screen == Screen::Colors)
+            .then(|| self.colors_screen((width, height), layer, cx));
         let content = div()
             .id(screen.key())
             .size_full()
@@ -1677,7 +1690,7 @@ impl Settings {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .child(content),
+                    .child(colors.unwrap_or_else(|| content.into_any_element())),
             );
         if layer.live() {
             layer_div = layer_div
@@ -1778,6 +1791,7 @@ impl Settings {
     fn top_contents(&self, screen: &Screen, layer: Layer, cx: &mut Context<Self>) -> Div {
         let title: SharedString = match screen {
             Screen::Home => return self.home_top(layer, cx),
+            Screen::Colors => return self.colors_top(layer, cx),
             Screen::Page(page) => page.title.into(),
             Screen::SavedNetworks => "Saved networks".into(),
             Screen::LightEffects => "Light effect settings".into(),
@@ -1796,7 +1810,6 @@ impl Settings {
                 .map(|device| device.name.clone().into())
                 .unwrap_or_default(),
             Screen::Wallpapers => "Wallpaper".into(),
-            Screen::Colors => "Colors".into(),
             Screen::MonitorWallpapers => "Monitor wallpaper".into(),
             Screen::WallpaperFiles { .. } | Screen::LogoFiles | Screen::QsHeaderFiles => {
                 "Pick a file".into()
@@ -1818,7 +1831,7 @@ impl Settings {
                 .unwrap_or_default(),
         };
         let action = screen
-            .is_page("language.languages")
+            .is_page("keyboard.languages")
             .then(|| self.languages_top_action(layer, cx));
         self.top_row()
             .child(self.back_button(layer, cx))
@@ -1840,6 +1853,11 @@ impl Render for Settings {
             window.request_animation_frame();
         }
         self.follow_scroll();
+        // Colours not applied yet tint their own page only.
+        let kept_look = (self.screen == Screen::Colors)
+            .then(|| self.colors_preview())
+            .flatten()
+            .map(|look| std::mem::replace(&mut self.look, look));
         let width = f32::from(window.viewport_size().width);
         let leaving = self
             .arrival
@@ -1849,7 +1867,7 @@ impl Render for Settings {
             .map(|screen| self.layer(&screen, Layer::Leaving, width, now, cx));
         let screen = self.screen.clone();
         let shown = self.layer(&screen, Layer::Shown, width, now, cx);
-        div()
+        let page = div()
             .size_full()
             .relative()
             .key_context("Settings")
@@ -1863,7 +1881,11 @@ impl Render for Settings {
             .child(shown)
             .child(self.top_group(width, now, cx))
             .children(self.sensor_ring(window.viewport_size()))
-            .children(self.gaming_toast())
+            .children(self.gaming_toast());
+        if let Some(look) = kept_look {
+            self.look = look;
+        }
+        page
     }
 }
 
@@ -1880,6 +1902,9 @@ fn start_screen(arg: &str) -> Option<Screen> {
         return Some(Screen::AndroidApp {
             package: SharedString::from(package.to_owned()),
         });
+    }
+    if arg == "colors" {
+        return Some(Screen::Colors);
     }
     let page = highlight::target(arg).map_or(arg, |(page, _)| page);
     catalog::page(page).map(Screen::Page)

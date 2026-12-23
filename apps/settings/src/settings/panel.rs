@@ -6,7 +6,7 @@
 use larks_look::words::fill;
 use std::rc::Rc;
 
-use larks_look_gpui::{Icon, island};
+use larks_look_gpui::Icon;
 use gpui::{Context, Div, SharedString, Window, prelude::*};
 
 use super::{Dialog, Layer, Settings};
@@ -27,8 +27,8 @@ const SCREEN_OFF: [Option<u32>; 7] = [
 ];
 
 impl Settings {
-    /// The Display page's islands, top to bottom: brightness, appearance,
-    /// then the screen's timeout and refresh rate.
+    /// The Display page's islands: the brightness slider leads the first
+    /// section, the rest are as the catalog has them.
     pub(super) fn display_page(
         &self,
         sections: &'static [Section],
@@ -39,13 +39,13 @@ impl Settings {
         if !display.read {
             return Vec::new();
         }
-        let Some(prefs) = display.prefs() else {
+        if display.prefs().is_none() {
             return vec![self.missing(
                 Icon::Display,
                 "Display settings are not available",
                 "Larks, which runs the screen, does not answer",
             )];
-        };
+        }
         let live = layer.live();
         let mut parts = vec![self.first_title("Brightness")];
         let mut cards = self.cards();
@@ -63,39 +63,37 @@ impl Settings {
             ));
         }
 
-        // Adaptive brightness goes with the slider.
-        let (adaptive, sections) = sections.split_at(1);
+        // The slider's own section goes on under it.
+        let (first, rest) = sections.split_at(1);
         let alone = display.brightness.is_none();
-        let items = adaptive.iter().flat_map(|section| section.items);
-        cards = cards.children(items.map(|item| self.setting(item, alone, true, layer, cx)));
+        let items: Vec<_> = first
+            .iter()
+            .flat_map(|section| section.items)
+            .filter(|item| self.shows(item))
+            .collect();
+        let count = items.len();
+        cards = cards.children(items.into_iter().enumerate().map(|(ix, item)| {
+            self.setting(item, alone && ix == 0, ix + 1 == count, layer, cx)
+        }));
         parts.push(cards);
-
-        parts.push(self.chip_row("Screen"));
-        let timeout = self
-            .row(
-                "display.timeout",
-                None,
-                "Screen timeout",
-                Some(screen_off(prefs.screen_off).into()),
-                (true, display.output.is_none()),
-            );
-        let mut screen = island(&self.look)
-            .child(self.live(timeout, live, cx, |this, _, cx| this.choose_screen_off(cx)));
-        if let Some(output) = display
-            .output
-            .as_ref()
-            .filter(|output| output.rates.len() > 1)
-        {
-            let rate = self
-                .row("display.rate", None, "Refresh rate", Some(hertz(output.rate).into()), (false, true));
-            screen =
-                screen
-                    .child(self.separator())
-                    .child(self.live(rate, live, cx, |this, _, cx| this.choose_rate(cx)));
-        }
-        parts.push(screen);
-        parts.extend(self.sections(sections, false, layer, cx));
+        parts.extend(self.sections(rest, false, layer, cx));
         parts
+    }
+
+    /// The screen's timeout as its row says it.
+    pub(super) fn timeout_shown(&self) -> SharedString {
+        match self.larks.prefs() {
+            Some(prefs) => screen_off(prefs.screen_off),
+            None => "Not available".into(),
+        }
+    }
+
+    /// The panel's refresh rate as its row says it.
+    pub(super) fn rate_shown(&self) -> SharedString {
+        match &self.larks.output {
+            Some(output) => hertz(output.rate),
+            None => "Not available".into(),
+        }
     }
 
     /// Reads the panel and its brightness again: on the Display page, every
@@ -152,7 +150,7 @@ impl Settings {
         .detach();
     }
 
-    fn choose_screen_off(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_screen_off(&mut self, cx: &mut Context<Self>) {
         let Some(prefs) = self.larks.prefs() else {
             return;
         };
@@ -184,7 +182,7 @@ impl Settings {
         );
     }
 
-    fn choose_rate(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_rate(&mut self, cx: &mut Context<Self>) {
         let Some(output) = self.larks.output.clone() else {
             return;
         };
@@ -196,7 +194,7 @@ impl Settings {
         let rates = output.rates.clone();
         self.show(
             Dialog::Pick {
-                title: "Refresh rate".into(),
+                title: "Screen refresh rate".into(),
                 options: rates.iter().map(|&rate| hertz(rate)).collect(),
                 picked,
                 pick: Rc::new(move |this, option, _, cx| this.try_rate(&output, rates[option], cx)),
