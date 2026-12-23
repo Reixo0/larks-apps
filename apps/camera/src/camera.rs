@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use larks_look::mobile::GESTURE_INSET;
 use larks_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
-use larks_look_gpui::{weight, sp, Icon, chip, color, dp, icon, island, solid};
+use larks_look_gpui::{weight, sp, Icon, Toast, chip, color, dp, icon, island, solid};
 use gpui::{
     App, AsyncApp, AsyncWindowContext, ClickEvent, Context, FocusHandle, Focusable, Font, FontWeight, ObjectFit,
     RenderImage, SharedString, Stateful, Subscription, Task, Transformation, WeakEntity, Window, actions, div, img,
@@ -69,7 +69,6 @@ const OPENING_TINT: f32 = 0.35;
 const BLINK: f32 = 0.75;
 /// One turn of the developing arc.
 const SPIN: Duration = Duration::from_millis(900);
-const NOTICE: Duration = Duration::from_millis(motion::NOTICE);
 
 enum State {
     Opening,
@@ -134,7 +133,7 @@ pub struct Camera {
     turn: Option<Tween>,
     /// The last photo growing into its place when it is saved.
     arrival: Option<Tween>,
-    notice: Option<(SharedString, Instant)>,
+    toast: Option<Toast>,
 
     /// Newest first.
     photos: Vec<PathBuf>,
@@ -209,7 +208,7 @@ impl Camera {
             mark: None,
             turn: None,
             arrival: None,
-            notice: None,
+            toast: None,
             photos: library::photos(),
             thumbnails: HashMap::new(),
             screens: HashMap::new(),
@@ -370,7 +369,7 @@ impl Camera {
     }
 
     fn note(&mut self, text: impl Into<SharedString>) {
-        self.notice = Some((text.into(), Instant::now()));
+        self.toast = Some(Toast::new(&self.look, text, "Camera"));
     }
 
     /// Opens the camera on the camera screen while the window is seen, and
@@ -557,6 +556,7 @@ impl Camera {
     fn animating(&self, now: Instant) -> bool {
         let running = |tween: &Option<Tween>| tween.is_some_and(|tween| tween.running(now));
         running(&self.entered)
+            || self.toast.as_ref().is_some_and(|toast| toast.showing(now))
             || match self.screen {
                 Screen::Camera => {
                     running(&self.flash)
@@ -564,7 +564,6 @@ impl Camera {
                         || running(&self.arrival)
                         || self.developing > 0
                         || self.mark.as_ref().is_some_and(|mark| now - mark.at < MARK_FOR)
-                        || self.notice.as_ref().is_some_and(|(_, at)| now - *at < NOTICE)
                 }
                 Screen::Viewer => self.viewer.animating(now),
                 Screen::Grid => false,
@@ -878,11 +877,9 @@ impl Camera {
             )
     }
 
-    /// A chip a gutter under the preview: what was just done, or that
-    /// photos are developing.
-    fn notice(&self, top: f32, now: Instant) -> Option<impl IntoElement> {
-        let text: SharedString = match &self.notice {
-            Some((text, at)) if now - *at < NOTICE => text.clone(),
+    /// A chip a gutter under the preview while photos are developing.
+    fn developing(&self, top: f32) -> Option<impl IntoElement> {
+        let text: SharedString = match () {
             _ if self.developing > 1 => fill("Developing {count} photos", &[("count", &self.developing.to_string())]).into(),
             _ if self.developing > 0 => tr("Developing").into(),
             _ => return None,
@@ -910,7 +907,7 @@ impl Camera {
             .relative()
             .child(self.top_bar(bar_top, cx))
             .child(self.preview(bounds, now, cx))
-            .children(self.notice(below, now))
+            .children(self.developing(below))
             .child(self.controls((below, height - GESTURE_INSET), now, cx))
     }
 }
@@ -952,8 +949,10 @@ impl Render for Camera {
             .on_action(cx.listener(Self::back))
             .bg(solid(0x000000))
             .font(self.font.clone())
+            .font_weight(larks_look_gpui::weight(gpui::FontWeight::NORMAL))
             .text_color(solid(self.look.palette.foreground))
             .line_height(relative(1.3))
             .child(div().size_full().opacity(entered).child(screen))
+            .children(self.toast.as_ref().and_then(|toast| toast.over(&self.look, now, 0.)))
     }
 }

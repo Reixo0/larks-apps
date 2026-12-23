@@ -145,8 +145,6 @@ pub(super) struct State {
     pub(super) selected_action: usize,
     pub(super) recording_cancel: Option<Arc<AtomicBool>>,
     pub(super) record_notice: Option<SharedString>,
-    pub(super) toast: Option<(SharedString, u64)>,
-    pub(super) toast_seq: u64,
 
     // Custom performance profile (toggled in the Gaming Menu overlay)
     pub(super) cpu0_freqs_khz: Vec<u64>,
@@ -669,8 +667,6 @@ impl State {
             selected_action: 0,
             recording_cancel: None,
             record_notice: None,
-            toast: None,
-            toast_seq: 0,
             cpu0_freqs_khz,
             cpu6_freqs_khz,
             gpu_freqs_hz,
@@ -807,48 +803,6 @@ impl Settings {
         }
     }
 
-    /// Shows a short Android-style bottom toast for 2.5 seconds.
-    pub(super) fn show_gaming_toast(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.gaming.toast_seq = self.gaming.toast_seq.wrapping_add(1);
-        let seq = self.gaming.toast_seq;
-        self.gaming.toast = Some((message.into(), seq));
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            async_io::Timer::after(Duration::from_millis(2500)).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.gaming.toast.as_ref().is_some_and(|(_, s)| *s == seq) {
-                    this.gaming.toast = None;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Floating Android-like toast pill at the bottom of the Settings window.
-    pub(super) fn gaming_toast(&self) -> Option<Div> {
-        let (msg, _) = self.gaming.toast.as_ref()?;
-        Some(
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(dp(36.))
-                .flex()
-                .justify_center()
-                .px(dp(24.))
-                .child(
-                    div()
-                        .px(dp(18.))
-                        .py(dp(10.))
-                        .rounded(dp(22.))
-                        .bg(solid(self.look.palette.foreground))
-                        .text_color(solid(self.look.palette.canvas))
-                        .child(say(msg.clone())),
-                ),
-        )
-    }
-
     /// Refreshes connected controllers every second while Virtual DualSense or
     /// Button Remapper is open.
     pub(super) fn follow_gaming(&mut self, cx: &mut Context<Self>) {
@@ -957,7 +911,7 @@ impl Settings {
                 cx,
                 Rc::new(|this, option, _, cx| {
                     if option == 1 && !this.gaming.emulator_enabled {
-                        this.show_gaming_toast("Please enable Virtual DualSense first", cx);
+                        this.note("Please enable Virtual DualSense first", cx);
                         return;
                     }
                     this.gaming.trigger_role = option.min(TRIGGER_ROLES.len() - 1);

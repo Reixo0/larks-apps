@@ -5,9 +5,10 @@ use gpui::{Context, Div, FontWeight, div, prelude::*};
 use larks_look_gpui::{Icon, dp, icon, say, solid, sp, weight};
 use std::rc::Rc;
 
+use super::android::{SIZE_SCALES, size_dpi};
 use super::{Dialog, Layer, Settings};
 use crate::catalog::DISPLAY_SCALES;
-use crate::larks;
+use crate::{larks, larksdroid};
 
 /// The preview's pages, as config_text_reading_preview_samples has them.
 const PREVIEWS: [&str; 3] = ["Home screen", "Message", "Email"];
@@ -16,6 +17,14 @@ const PREVIEWS: [&str; 3] = ["Home screen", "Message", "Email"];
 const APPS: [&str; 5] = ["Calls", "Messages", "Camera", "Settings", "Sensors"];
 /// The panel's scale at Android's default display size.
 const DEFAULT_SIZE: usize = 2;
+const DEFAULT_ANDROID_SIZE: usize = 1;
+
+fn nearest_android_size(dpi: f64) -> usize {
+    let away = |size: &usize| (f64::from(size_dpi(*size)) - dpi).abs();
+    (0..SIZE_SCALES.len())
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .unwrap_or(DEFAULT_ANDROID_SIZE)
+}
 
 impl Settings {
     /// The display size the panel's scale is nearest to.
@@ -25,28 +34,45 @@ impl Settings {
         (0..DISPLAY_SCALES.len()).min_by(|a, b| away(a).total_cmp(&away(b)))
     }
 
-    /// Draws everything at the size `option`: Larks, its apps and Android's.
+    /// Draws Larks and Linux apps at the size `option`; Android's apps keep
+    /// theirs. Larks takes one change at a time and refuses another until it
+    /// is confirmed, so a size picked meanwhile waits, and only the last.
     pub(super) fn set_display_size(&mut self, option: usize, cx: &mut Context<Self>) {
-        let Some(output) = self.larks.output.clone() else {
+        self.size_wanted = Some(option);
+        if self.sizing {
             return;
-        };
-        let scale = DISPLAY_SCALES[option];
-        if (output.scale - scale).abs() < 0.005 {
-            self.grid.retain(|(key, _)| *key != "display.size.scale");
-            return cx.notify();
         }
-        let link = self.larks.link.clone();
+        self.sizing = true;
         cx.spawn(async move |this, cx| {
-            let set = match link.try_scale(&output.name, scale).await {
-                // The slider under the finger is there to go back with.
-                Ok(token) => link.keep(token).await,
-                Err(refusal) => Err(refusal),
-            };
-            let panel = Self::read_panel(link).await;
+            let mut refused = None;
+            while let Ok(Some((link, name, from, to))) = this.update(cx, |view, _| view.next_size()) {
+                let set = match link.try_scale(&name, to).await {
+                    // The slider under the finger is there to go back with.
+                    Ok(token) => link.keep(token).await,
+                    Err(refusal) => Err(refusal),
+                };
+                match set {
+                    Ok(()) => {
+                        cx.background_spawn(async move {
+                            if let Err(error) = larksdroid::keep_size(&name, from, to) {
+                                eprintln!("settings: Android's size was not kept: {error}");
+                            }
+                        })
+                        .await;
+                        refused = None;
+                    }
+                    Err(refusal) => refused = Some(refusal),
+                }
+                let panel = Self::read_panel(link).await;
+                if this.update(cx, |view, cx| view.take_panel(panel, cx)).is_err() {
+                    return;
+                }
+            }
             let _ = this.update(cx, |view, cx| {
-                view.take_panel(panel, cx);
+                view.sizing = false;
+                view.densities = larksdroid::densities();
                 view.grid.retain(|(key, _)| *key != "display.size.scale");
-                if let Err(larks::Refusal(said)) = set {
+                if let Some(larks::Refusal(said)) = refused {
                     view.note(
                         larks_look::words::fill(
                             "Could not change the size: {why}",
@@ -59,6 +85,23 @@ impl Settings {
             });
         })
         .detach();
+    }
+
+    /// The size waiting to be applied: the link, the panel, its scale now and
+    /// the one wanted. None when nothing waits or it is there already.
+    fn next_size(&mut self) -> Option<(larks::Link, String, f64, f64)> {
+        let to = DISPLAY_SCALES[self.size_wanted.take()?];
+        let output = self.larks.output.as_ref()?;
+        ((output.scale - to).abs() >= 0.005)
+            .then(|| (self.larks.link.clone(), output.name.clone(), output.scale, to))
+    }
+
+    /// The size of Android's apps nearest to the density they have on the
+    /// panel.
+    pub(super) fn android_size(&self) -> Option<usize> {
+        let output = self.larks.output.as_ref()?;
+        let dpi = f64::from(self.densities.per_scale(&output.name)) * output.scale;
+        Some(nearest_android_size(dpi))
     }
 
     /// The button under the page, which asks first.
@@ -106,6 +149,9 @@ impl Settings {
             cx,
         );
         self.set_display_size(DEFAULT_SIZE, cx);
+        if larksdroid::installed() {
+            self.pick_android_size(DEFAULT_ANDROID_SIZE, cx);
+        }
         self.note(
             larks_look::words::tr("Display size and text settings have been reset"),
             cx,
@@ -327,5 +373,19 @@ impl Settings {
                 .child(part(Icon::DimBubbleTwo, pale))
                 .child(part(Icon::DimShapesTwo, look.on_accent)),
         )
+    }
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    #[test]
+    fn a_density_reads_as_the_nearest_size() {
+        for size in 0..SIZE_SCALES.len() {
+            assert_eq!(nearest_android_size(f64::from(size_dpi(size))), size);
+        }
+        // What the owner's phone had before the sizes were split.
+        assert_eq!(nearest_android_size(430.0), DEFAULT_ANDROID_SIZE);
     }
 }

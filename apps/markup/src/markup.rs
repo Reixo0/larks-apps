@@ -1909,6 +1909,7 @@ impl Render for Markup {
             // Opening fades the editor in over what was on screen.
             .bg(color(colors.surface, opened))
             .font(self.font.clone())
+            .font_weight(larks_look_gpui::weight(gpui::FontWeight::NORMAL))
             .text_color(solid(colors.on_surface))
             .line_height(relative(1.3))
             .child(touches)

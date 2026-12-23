@@ -5,6 +5,7 @@
 
 mod icons;
 pub mod input;
+mod toast;
 
 use larks_look::{CONTROL_FILL, INSET, Look, floating, mobile, nested_radius};
 use gpui::{
@@ -13,6 +14,7 @@ use gpui::{
 };
 
 pub use icons::{Assets, Icon, icon};
+pub use toast::Toast;
 
 /// `text` in the app's language, when the app translates it
 /// (`larks_look::words`); other text, as a network's name, as it is.

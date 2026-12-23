@@ -23,7 +23,7 @@ use larks_look::{
     INSET, Look, SettingsWatch, Tween, decelerate, ease_in_cubic, ease_out_cubic, motion, stagger,
 };
 use larks_look_gpui::input::TextInput;
-use larks_look_gpui::{backing, dp, solid};
+use larks_look_gpui::{Toast, backing, dp, solid};
 use gpui::{
     AnyElement, App, AsyncApp, AsyncWindowContext, ClipboardItem, Context, Div, Entity,
     FocusHandle, Focusable, Font, FontFallbacks, KeyDownEvent, KeyboardInset, ListAlignment,
@@ -428,7 +428,7 @@ pub struct Calls {
     _follow_lock: Task<()>,
     overlay: Option<(Overlay, Tween)>,
     /// A short note above the bottom zone, until its task hides it.
-    notice: Option<(SharedString, Tween, Task<()>)>,
+    toast: Option<(Toast, Task<()>)>,
     screen: Screen,
     /// The screens under the shown one, which Back returns to; the tabs have
     /// none.
@@ -533,7 +533,7 @@ impl Calls {
             last_dialled: None,
             live: None,
             overlay: None,
-            notice: None,
+            toast: None,
             screen,
             trail: Vec::new(),
             arrival,
@@ -1265,18 +1265,11 @@ impl Calls {
         cx.notify();
     }
 
-    /// Shows `note` on a chip above the bottom zone for a moment.
+    /// Says `note` on a toast for a moment.
     fn note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
-        let hide = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(motion::NOTICE))
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                view.notice = None;
-                cx.notify();
-            });
-        });
-        self.notice = Some((note.into(), self.look.tween(motion::CHIP_FADE), hide));
+        let toast = Toast::new(&self.look, note, "Calls");
+        let wake = toast.wake(cx);
+        self.toast = Some((toast, wake));
         cx.notify();
     }
 
@@ -1305,10 +1298,11 @@ impl Calls {
             self.overlay
                 .as_ref()
                 .map(|(_, lift)| lift.segment(0, motion::DIM)),
-            self.notice.as_ref().map(|(_, fade, _)| *fade),
             Some(self.keyboard.motion),
         ];
-        self.arrival.running(now) || tweens.iter().flatten().any(|tween| tween.running(now))
+        self.toast.as_ref().is_some_and(|(toast, _)| toast.animating(now))
+            || self.arrival.running(now)
+            || tweens.iter().flatten().any(|tween| tween.running(now))
     }
 
     /// How far the rest of the screen is dimmed behind an overlay, 0 to 1.
@@ -1463,22 +1457,6 @@ impl Calls {
                 _ => None,
             },
         };
-        let notice = self
-            .notice
-            .as_ref()
-            .filter(|_| layer.live())
-            .map(|(note, fade, _)| {
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(gpui::relative(1.))
-                    .pb(px(INSET))
-                    .flex()
-                    .justify_center()
-                    .opacity(fade.progress(now))
-                    .child(larks_look_gpui::chip(&self.look).child(note.clone()))
-            });
         div()
             .absolute()
             .left_0()
@@ -1487,7 +1465,6 @@ impl Calls {
             .px(px(INSET))
             .pb(px(self.zone_inset(screen, now)))
             .opacity(motion.opacity)
-            .children(notice)
             .children(content)
     }
 
@@ -1735,10 +1712,14 @@ impl Render for Calls {
             .on_key_down(cx.listener(Self::key_down))
             .bg(backing(&self.look))
             .font(self.font.clone())
+            .font_weight(larks_look_gpui::weight(gpui::FontWeight::NORMAL))
             .text_color(solid(self.look.palette.foreground))
             .children(leaving)
             .child(shown)
             .child(self.bars(now, cx))
             .child(self.top_area(width, now, cx))
+            .children(self.toast.as_ref().and_then(|(toast, _)| {
+                toast.over(&self.look, now, self.keyboard.height(now))
+            }))
     }
 }

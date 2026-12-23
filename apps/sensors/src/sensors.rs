@@ -696,6 +696,7 @@ impl Render for Sensors {
             .on_action(cx.listener(Self::back))
             .bg(backing(&self.look))
             .font(self.font.clone())
+            .font_weight(larks_look_gpui::weight(gpui::FontWeight::NORMAL))
             .text_color(solid(self.look.palette.foreground))
             // Above the top group the gutter stays on the backing, which
             // Larks paints the status strip with.

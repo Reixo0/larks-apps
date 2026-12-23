@@ -13,7 +13,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ::messages::dmail::{
     BlockedRow, ConversationRow, FoundRow, MessageRow, Messages1Proxy, Modem1Proxy,
@@ -25,7 +25,7 @@ use larks_look::mobile::{
 use larks_look::{
     INSET, Look, SettingsWatch, Tween, decelerate, ease_in_cubic, ease_out_cubic, motion, stagger,
 };
-use larks_look_gpui::{Icon, backing, dp, glass_group, solid};
+use larks_look_gpui::{Icon, Toast, backing, dp, glass_group, solid};
 use futures_lite::{Stream, StreamExt};
 use gpui::{
     AnyElement, App, AsyncApp, ClipboardItem, Context, Div, Entity, FocusHandle, Focusable, Font,
@@ -322,7 +322,7 @@ pub struct Messages {
     top_away: ScrollAway,
     overlay: Option<(Overlay, Tween)>,
     /// A short note above the bottom zone, until its task hides it.
-    notice: Option<(SharedString, Tween, Task<()>)>,
+    toast: Option<(Toast, Task<()>)>,
     screen: Screen,
     arrival: Arrival,
     /// The on-screen keyboard, which the composer rides on.
@@ -440,7 +440,7 @@ impl Messages {
             searching: false,
             top_away: ScrollAway::default(),
             overlay: None,
-            notice: None,
+            toast: None,
             screen,
             arrival,
             keyboard,
@@ -1665,18 +1665,11 @@ impl Messages {
         self.note(note, cx);
     }
 
-    /// Shows `note` on a chip above the bottom zone for a moment.
+    /// Says `note` on a toast for a moment.
     fn note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
-        let hide = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(motion::NOTICE))
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                view.notice = None;
-                cx.notify();
-            });
-        });
-        self.notice = Some((note.into(), self.look.tween(motion::CHIP_FADE), hide));
+        let toast = Toast::new(&self.look, note, "Messages");
+        let wake = toast.wake(cx);
+        self.toast = Some((toast, wake));
         cx.notify();
     }
 
@@ -1705,10 +1698,10 @@ impl Messages {
             self.overlay
                 .as_ref()
                 .map(|(_, lift)| lift.segment(0, motion::DIM)),
-            self.notice.as_ref().map(|(_, fade, _)| *fade),
             Some(self.keyboard.motion),
         ];
-        self.arrival.running(now)
+        self.toast.as_ref().is_some_and(|(toast, _)| toast.animating(now))
+            || self.arrival.running(now)
             || tweens.iter().flatten().any(|tween| tween.running(now))
             || self.conversations.iter().any(|conversation| {
                 conversation
@@ -1837,22 +1830,6 @@ impl Messages {
                 | Screen::Blocked => None,
             },
         };
-        let notice = self
-            .notice
-            .as_ref()
-            .filter(|_| layer.live())
-            .map(|(note, fade, _)| {
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(gpui::relative(1.))
-                    .pb(px(INSET))
-                    .flex()
-                    .justify_center()
-                    .opacity(fade.progress(now))
-                    .child(larks_look_gpui::chip(&self.look).child(note.clone()))
-            });
         // The composer's height, measured as it is drawn, for the thread's
         // last bubble to clear it.
         let measured = matches!(screen, Screen::Thread(_)) && layer.live() && confirm.is_none();
@@ -1882,7 +1859,6 @@ impl Messages {
             .px(px(INSET))
             .pb(px(bottom_inset(self.keyboard.height(now))))
             .opacity(motion.opacity)
-            .children(notice)
             .children(content)
     }
 
@@ -2054,11 +2030,15 @@ impl Render for Messages {
             .on_action(cx.listener(Self::back))
             .bg(backing(&self.look))
             .font(self.font.clone())
+            .font_weight(larks_look_gpui::weight(gpui::FontWeight::NORMAL))
             .text_color(solid(self.look.palette.foreground))
             .children(leaving)
             .child(shown)
             .child(self.top_group(now, cx))
             .children(self.menu(now, cx))
+            .children(self.toast.as_ref().and_then(|(toast, _)| {
+                toast.over(&self.look, now, self.keyboard.height(now))
+            }))
     }
 }
 

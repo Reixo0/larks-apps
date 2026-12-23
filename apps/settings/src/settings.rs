@@ -64,7 +64,7 @@ use gpui::{
 use larks_look::mobile::{ScrollAway, bottom_inset, content_bottom};
 use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
 use larks_look_gpui::input::{Submitted, TextInput};
-use larks_look_gpui::{backing, chip, dp, say, solid, sp, weight};
+use larks_look_gpui::{Toast, backing, dp, solid, sp, weight};
 
 use crate::about;
 use crate::apps;
@@ -754,6 +754,9 @@ pub struct Settings {
     highlight: Option<highlight::Highlight>,
     /// The home grid picked but not applied yet: a row and its option.
     grid: Vec<(&'static str, usize)>,
+    /// The display size picked last, while an earlier one is being applied.
+    size_wanted: Option<usize>,
+    sizing: bool,
     /// Which of the text previews shows.
     text_preview: usize,
     dialog: Option<(Dialog, Tween)>,
@@ -805,7 +808,7 @@ pub struct Settings {
     /// The key of the slider the finger holds.
     sliding: Option<&'static str>,
     /// A short note above the gesture zone, until its task hides it.
-    notice: Option<(SharedString, Tween, Task<()>)>,
+    toast: Option<(Toast, Task<()>)>,
     screen: Screen,
     arrival: Arrival,
     /// The on-screen keyboard, while a field has it.
@@ -1069,6 +1072,8 @@ impl Settings {
             scrolls: HashMap::new(),
             highlight: None,
             grid: Vec::new(),
+            size_wanted: None,
+            sizing: false,
             text_preview: 0,
             dialog: None,
             closing: None,
@@ -1096,7 +1101,7 @@ impl Settings {
             wallhaven_field,
             language_search,
             sliding: None,
-            notice: None,
+            toast: None,
             screen,
             arrival,
             keyboard,
@@ -1453,6 +1458,9 @@ impl Settings {
             self.read_monitor_wallpaper();
             self.read_densities(cx);
         }
+        if self.screen.is_page("display.size") {
+            self.densities = crate::larksdroid::densities();
+        }
         match self.screen {
             Screen::Colors => self.read_theme_colors(cx),
             Screen::WallpaperPreview => self.read_tried(cx),
@@ -1745,18 +1753,11 @@ impl Settings {
         true
     }
 
-    /// Shows `note` on a chip above the gesture zone for a moment.
+    /// Says `note` on a toast for a moment.
     fn note(&mut self, note: impl Into<SharedString>, cx: &mut Context<Self>) {
-        let hide = cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(motion::NOTICE))
-                .await;
-            let _ = this.update(cx, |view, cx| {
-                view.notice = None;
-                cx.notify();
-            });
-        });
-        self.notice = Some((say(note), self.look.tween(motion::CHIP_FADE), hide));
+        let toast = Toast::new(&self.look, note, "Settings");
+        let wake = toast.wake(cx);
+        self.toast = Some((toast, wake));
         cx.notify();
     }
 
@@ -1788,10 +1789,10 @@ impl Settings {
             self.closing
                 .as_ref()
                 .map(|(dialog, left)| left.segment(0, dialogs::fade(dialog, false))),
-            self.notice.as_ref().map(|(_, fade, _)| *fade),
             Some(self.keyboard.motion),
         ];
-        self.arrival.running(now)
+        self.toast.as_ref().is_some_and(|(toast, _)| toast.animating(now))
+            || self.arrival.running(now)
             || self
                 .verify
                 .as_ref()
@@ -1985,18 +1986,6 @@ impl Settings {
     /// What sits on the gesture zone, or rides on the keyboard while it is
     /// up: a notice chip, and a language to add.
     fn bottom_zone(&self, now: Instant, cx: &mut Context<Self>) -> Div {
-        let notice = self.notice.as_ref().map(|(note, fade, _)| {
-            div()
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom(gpui::relative(1.))
-                .pb(px(INSET))
-                .flex()
-                .justify_center()
-                .opacity(fade.progress(now))
-                .child(chip(&self.look).child(note.clone()))
-        });
         let adding = match (&self.screen, &self.dialog) {
             (Screen::AddLanguage { id }, None) => Some(self.add_language_bar(id, cx)),
             _ => None,
@@ -2008,7 +1997,6 @@ impl Settings {
             .bottom_0()
             .px(px(INSET))
             .pb(px(bottom_inset(self.keyboard.height(now))))
-            .children(notice)
             .children(adding)
     }
 
@@ -2182,7 +2170,9 @@ impl Render for Settings {
             .children(self.adding_page(window.viewport_size(), now, cx))
             .children(self.check_layer(window.viewport_size(), now, cx))
             .children(self.pin_page_layer(window.viewport_size(), now, cx))
-            .children(self.gaming_toast());
+            .children(self.toast.as_ref().and_then(|(toast, _)| {
+                toast.over(&self.look, now, self.keyboard.height(now))
+            }));
         if let Some(look) = kept_look {
             self.look = look;
         }

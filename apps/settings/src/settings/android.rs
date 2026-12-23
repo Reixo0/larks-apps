@@ -42,10 +42,13 @@ pub(super) const DEFAULT_DPI: f32 = 230.0;
 const DRIVERS: [&str; 2] = ["ANGLE", "Mesa"];
 const GAMES_DRIVERS: [GamesDriver; 2] = [GamesDriver::Angle, GamesDriver::Mesa];
 
-/// Android's density at the size `option` of `SIZES`.
-fn size_dpi(scale: f32, option: usize) -> Option<u32> {
-    let share = SIZE_SCALES.get(option)?;
-    Some((DEFAULT_DPI * scale * share).round() as u32)
+/// The panel's scale `SIZES` are worked out at. Android's apps keep their
+/// size on the panel whatever the display size of Larks and Linux apps.
+const PANEL_SCALE: f32 = 2.0;
+
+/// Android's density on the panel at the size `option` of `SIZES`.
+pub(super) fn size_dpi(option: usize) -> u32 {
+    (DEFAULT_DPI * PANEL_SCALE * SIZE_SCALES[option]).round() as u32
 }
 
 /// Android as Settings knows it.
@@ -259,30 +262,35 @@ impl Settings {
     }
 
     /// Draws Android apps at the size picked from `SIZES`.
-    fn pick_android_size(&mut self, option: usize, cx: &mut Context<Self>) {
-        let (Some(density), Some(dpi)) = (self.android.density, size_dpi(self.scale, option))
-        else {
-            return;
-        };
-        let before = density.dpi;
-        self.android.density = Some(Density { dpi, ..density });
+    pub(super) fn pick_android_size(&mut self, option: usize, cx: &mut Context<Self>) {
+        let dpi = size_dpi(option);
+        let before = self.android.density;
+        if let Some(density) = &mut self.android.density {
+            density.dpi = dpi;
+        }
         cx.notify();
         // Screens of another scale, such as a monitor, take the same size
         // in their own units.
         let per_scale = DEFAULT_DPI * SIZE_SCALES[option];
+        let panel = self.larks.output.as_ref().map(|output| (output.name.clone(), output.scale));
         cx.spawn(async move |this, cx| {
             let set = cx
                 .background_spawn(async move {
-                    larksdroid::set_density(dpi)?;
                     larksdroid::set_densities(None, Some(per_scale))
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| error.to_string())?;
+                    if let Some((name, scale)) = panel {
+                        let own = (f64::from(dpi) / scale) as f32;
+                        larksdroid::set_densities(Some(&name), Some(own))
+                            .map_err(|error| error.to_string())?;
+                    }
+                    larksdroid::set_density(dpi)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                view.densities = larksdroid::densities();
+                view.grid.retain(|(key, _)| *key != "display.size.android");
                 if let Err(why) = set {
-                    if let Some(density) = &mut view.android.density {
-                        density.dpi = before;
-                    }
+                    view.android.density = before;
                     view.note(fill("Android said: {why}", &[("why", &why)]), cx);
                 }
                 cx.notify();
@@ -441,7 +449,7 @@ impl Settings {
             // Faint until Android tells its density.
             let dpi = android.density.map(|density| density.dpi);
             let picked = (0..SIZES.len())
-                .find(|option| dpi.is_some() && size_dpi(self.scale, *option) == dpi)
+                .find(|option| dpi == Some(size_dpi(*option)))
                 .unwrap_or(SIZES.len());
             parts.push(self.chip_row("Display"));
             parts.push(

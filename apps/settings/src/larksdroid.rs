@@ -444,6 +444,30 @@ pub fn densities() -> Densities {
     }
 }
 
+impl Densities {
+    /// The density per unit of scale on the screen `output`.
+    pub fn per_scale(&self, output: &str) -> f32 {
+        self.outputs
+            .get(output)
+            .copied()
+            .or(self.every)
+            .unwrap_or(DEFAULT_PER_SCALE)
+    }
+}
+
+/// LarksDroid's own density per unit of scale, when the file has none.
+const DEFAULT_PER_SCALE: f32 = 230.0;
+
+/// Keeps Android's apps the size they are on the screen `output` when its
+/// scale goes from `from` to `to`.
+pub fn keep_size(output: &str, from: f64, to: f64) -> std::io::Result<()> {
+    if !installed() {
+        return Ok(());
+    }
+    let own = f64::from(densities().per_scale(output)) * from / to;
+    set_densities(Some(output), Some(own as f32))
+}
+
 /// Sets the density for every screen, or with `output` for that screen
 /// alone; None for a screen drops its own, so it takes every screen's.
 pub fn set_densities(output: Option<&str>, per_scale: Option<f32>) -> std::io::Result<()> {

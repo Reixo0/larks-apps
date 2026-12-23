@@ -216,6 +216,7 @@ const FONT_SIZES: &[&str] = &["85%", "100%", "115%", "130%", "150%", "180%", "20
 
 /// Its display sizes: DisplayDensityUtils' steps of 15 % between 70 % and
 /// what leaves a screen of this width 320 dp, and the panel's scale at each.
+const ANDROID_SIZES: &[&str] = &["Small", "Default", "Large", "Larger"];
 const DISPLAY_SIZES: &[&str] = &["Smaller", "Small", "Default", "Large", "Larger"];
 pub const DISPLAY_SCALES: [f64; 5] = [1.4, 1.7, 2.0, 2.3, 2.6];
 
@@ -1815,7 +1816,8 @@ icon: Icon::Display,
 summary: "Font size, display size, bold text, outline text",
 content: Content::Settings(&[section("Size options", &[item("display.size.font", "Font size", Kind::Choice(FONT_SIZES, 1))
 .from(Source::Numbers("display.fontSize", &[85, 100, 115, 130, 150, 180, 200])).detail("Make text bigger or smaller"),
-item("display.size.scale", "Display size", Kind::Choice(DISPLAY_SIZES, 2)).from(Source::Own).detail("Make everything bigger or smaller")]),
+item("display.size.scale", "Display size", Kind::Choice(DISPLAY_SIZES, 2)).from(Source::Own).detail("Make Larks and Linux apps bigger or smaller"),
+item("display.size.android", "Android apps", Kind::Choice(ANDROID_SIZES, 1)).from(Source::Own).detail("Make Android apps bigger or smaller. Open ones may restart.")]),
 section("Style options", &[item("display.size.bold", "Bold text", Kind::Toggle(false)).larks("display.boldText"),
 soon_switch("display.size.outline", "Outline text", false).detail("Add a black or white background around text to increase the contrast")])]),
 },
@@ -3795,6 +3797,7 @@ pub fn counts(item: &Item) -> Option<&'static [&'static str]> {
         "homescreen.grid.dock",
         "display.size.font",
         "display.size.scale",
+        "display.size.android",
     ]
     .contains(&item.key)
     .then_some(options)

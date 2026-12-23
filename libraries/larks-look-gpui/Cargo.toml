@@ -8,5 +8,6 @@ publish.workspace = true
 [dependencies]
 larks-look = { path = "../larks-look" }
 unicode-segmentation = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
 # The apps' GPUI, larks-gpui; see apps/messages/Cargo.toml for the pin.
 gpui = { path = "../../../larks-gpui/crates/gpui" }

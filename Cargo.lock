@@ -1056,8 +1056,9 @@ dependencies = [
 name = "larks-look-gpui"
 version = "0.1.0"
 dependencies = [
- "larks-look",
  "gpui",
+ "image",
+ "larks-look",
  "unicode-segmentation",
 ]
 

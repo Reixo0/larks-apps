@@ -188,6 +188,7 @@ impl Settings {
                     .position(|&(_, delay)| u64::from(delay) == seconds)
             }
             "display.size.scale" => self.display_size(),
+            "display.size.android" => self.android_size(),
             "language.system" => Some(self.language_picked()),
             _ => None,
         }
@@ -341,6 +342,15 @@ impl Settings {
             self.grid.push((item.key, option));
             if done {
                 self.set_display_size(option, cx);
+            }
+            return cx.notify();
+        }
+        // Android's apps may start again, so it waits for the finger too.
+        if item.key == "display.size.android" {
+            self.grid.retain(|(key, _)| *key != item.key);
+            self.grid.push((item.key, option));
+            if done {
+                self.pick_android_size(option, cx);
             }
             return cx.notify();
         }
