@@ -8,6 +8,7 @@ mod iwd;
 mod kernel;
 mod nm;
 
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use async_channel::Sender;
@@ -58,6 +59,18 @@ impl Security {
         }
     }
 
+    /// The kind in full, as a network's own page has it.
+    pub fn full(self) -> &'static str {
+        match self {
+            Security::Open => "None",
+            Security::Owe => "Enhanced Open",
+            Security::Wep => "WEP",
+            Security::Personal => "WPA/WPA2-Personal",
+            Security::Sae => "WPA3-Personal",
+            Security::Enterprise => "WPA/WPA2/WPA3-Enterprise",
+        }
+    }
+
     /// Joining it takes a password.
     pub fn password(self) -> bool {
         matches!(self, Security::Wep | Security::Personal | Security::Sae)
@@ -100,8 +113,11 @@ pub enum Metered {
 /// The hardware address the phone shows a network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Address {
-    /// What NetworkManager is set to do for every network.
+    /// What NetworkManager is set to do for every network: on this phone,
+    /// its own address.
     Default,
+    /// A made-up address, a new one each time the phone joins.
+    Fresh,
     /// A made-up address, the same for this network every time.
     Random,
     /// The phone's own.
@@ -122,6 +138,148 @@ pub struct Saved {
     pub metered: Option<Metered>,
     /// None where the manager cannot say: iwd.
     pub address: Option<Address>,
+    /// Whether the network hears the phone's name when it gives an address;
+    /// None where the manager cannot say.
+    pub sends_name: Option<bool>,
+    /// The address set by hand; None while the network gives one.
+    pub fixed: Option<Fixed>,
+}
+
+/// An IPv4 address set by hand (Android's Static).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fixed {
+    pub address: Ipv4Addr,
+    pub prefix: u32,
+    pub gateway: Option<Ipv4Addr>,
+    pub dns: Vec<Ipv4Addr>,
+}
+
+impl Fixed {
+    /// What was typed: address, gateway, prefix length and two name servers.
+    /// Only the address must be there: the prefix is 24 when left out, and
+    /// the gateway answers names when no server is given. Says what is wrong
+    /// as Android does.
+    pub fn typed(typed: [&str; 5]) -> Result<Self, &'static str> {
+        let [address, gateway, prefix, first, second] = typed.map(str::trim);
+        let read = |typed: &str, wrong| match typed {
+            "" => Ok(None),
+            typed => typed.parse::<Ipv4Addr>().map(Some).map_err(|_| wrong),
+        };
+        let wrong = "Type a valid IP address.";
+        let address = read(address, wrong)?
+            .filter(|ip| !ip.is_unspecified() && !ip.is_multicast() && !ip.is_broadcast())
+            .ok_or(wrong)?;
+        let prefix = match prefix {
+            "" => 24,
+            typed => typed
+                .parse()
+                .ok()
+                .filter(|prefix| (1..=32).contains(prefix))
+                .ok_or("Type a network prefix length between 1 and 32.")?,
+        };
+        let gateway = read(gateway, "Type a valid gateway address.")?;
+        let wrong = "Type a valid DNS address.";
+        let mut dns: Vec<Ipv4Addr> = [read(first, wrong)?, read(second, wrong)?]
+            .into_iter()
+            .flatten()
+            .collect();
+        if dns.is_empty() {
+            dns.extend(gateway);
+        }
+        Ok(Self { address, prefix, gateway, dns })
+    }
+}
+
+/// What the user changed about a saved network; None is left as it was.
+#[derive(Clone, Debug, Default)]
+pub struct Change {
+    pub password: Option<String>,
+    /// An address set by hand, or None to take what the network gives.
+    pub ip: Option<Option<Fixed>>,
+}
+
+/// The mask of a prefix length, as 255.255.255.0.
+pub fn mask(prefix: u32) -> String {
+    Ipv4Addr::from(u32::MAX.checked_shl(32 - prefix.min(32)).unwrap_or(0)).to_string()
+}
+
+/// How fast the link is each way, and its Wi-Fi generation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Speeds {
+    /// Mbps.
+    pub send: Option<u32>,
+    pub receive: Option<u32>,
+    pub generation: Option<&'static str>,
+}
+
+impl Speeds {
+    /// Reads them from the driver, through `iw`. Blocks for a moment.
+    pub fn read(interface: &str) -> Self {
+        std::process::Command::new("iw")
+            .args(["dev", interface, "link"])
+            .output()
+            .map(|out| Self::told(&String::from_utf8_lossy(&out.stdout)))
+            .unwrap_or_default()
+    }
+
+    fn told(said: &str) -> Self {
+        let line = |name: &str| said.lines().find_map(|line| line.trim().strip_prefix(name));
+        let speed = |line: Option<&str>| {
+            let number: f32 = line?.split_whitespace().next()?.parse().ok()?;
+            Some(number.round() as u32)
+        };
+        let (send, receive) = (line("tx bitrate:"), line("rx bitrate:"));
+        let has = |kind: &str| [send, receive].iter().flatten().any(|line| line.contains(kind));
+        let six = line("freq:")
+            .and_then(|line| line.trim().parse::<f32>().ok())
+            .is_some_and(|frequency| band(frequency as u32) == "6 GHz");
+        // "VHT-MCS" and "EHT-MCS" hold "HT-MCS", and each its own letters.
+        let generation = if has("EHT-") {
+            Some("Wi‑Fi 7")
+        } else if has(" HE-") {
+            Some(if six { "Wi‑Fi 6E" } else { "Wi‑Fi 6" })
+        } else if has("VHT-") {
+            Some("Wi‑Fi 5")
+        } else if has("MCS") {
+            Some("Wi‑Fi 4")
+        } else {
+            None
+        };
+        Self { send: speed(send), receive: speed(receive), generation }
+    }
+}
+
+/// What a QR code says to share a network, for Android and iOS alike; None
+/// for a network that takes more than a password.
+pub fn shared(saved: &Saved, password: Option<&str>) -> Option<Vec<u8>> {
+    let kind = match saved.security {
+        Security::Open | Security::Owe => "nopass",
+        Security::Wep => "WEP",
+        Security::Personal => "WPA",
+        Security::Sae => "SAE",
+        Security::Enterprise => return None,
+    };
+    let mut said = b"WIFI:S:".to_vec();
+    let escape = |said: &mut Vec<u8>, text: &[u8]| {
+        for byte in text {
+            if b"\\;,:\"".contains(byte) {
+                said.push(b'\\');
+            }
+            said.push(*byte);
+        }
+    };
+    escape(&mut said, &saved.ssid);
+    said.extend(format!(";T:{kind};").bytes());
+    if saved.security.password() {
+        said.extend(b"P:");
+        escape(&mut said, password?.as_bytes());
+        said.push(b';');
+    }
+    if saved.hidden {
+        said.extend(b"H:true;");
+    }
+    said.push(b';');
+    Some(said)
 }
 
 /// How far joining has come.
@@ -169,6 +327,8 @@ pub struct Current {
 pub struct Device {
     path: String,
     pub address: String,
+    /// Its name in the kernel, as wlan0.
+    pub interface: String,
 }
 
 /// Everything about Wi-Fi at one moment.
@@ -360,6 +520,42 @@ impl Link {
             Link::Iwd(_) => Ok(()),
         }
     }
+
+    /// Only NetworkManager keeps it; `Saved::sends_name` is None elsewhere.
+    pub async fn set_sends_name(&self, saved: &Saved, on: bool) -> zbus::Result<()> {
+        match self {
+            Link::NetworkManager(nm) => nm.set_sends_name(&saved.id, on).await,
+            Link::Iwd(_) => Ok(()),
+        }
+    }
+
+    /// The manager gives out passwords and takes changes: NetworkManager.
+    pub fn edits(&self) -> bool {
+        matches!(self, Link::NetworkManager(_))
+    }
+
+    /// The saved password of `saved`; None when it has none.
+    pub async fn password(&self, saved: &Saved) -> zbus::Result<Option<String>> {
+        match self {
+            Link::NetworkManager(nm) => nm.password(&saved.id, saved.security).await,
+            Link::Iwd(_) => Ok(None),
+        }
+    }
+
+    pub async fn edit(&self, saved: &Saved, change: Change) -> Result<(), Failure> {
+        match self {
+            Link::NetworkManager(nm) => nm.edit(&saved.id, saved.security, change).await,
+            Link::Iwd(_) => Err(Failure::Unsupported),
+        }
+    }
+
+    /// Joins the network the phone is on again, for what changed about it.
+    pub async fn rejoin(&self, device: &Device, saved: &Saved) -> Result<(), Failure> {
+        match self {
+            Link::NetworkManager(nm) => nm.rejoin(device, &saved.id, saved.security).await,
+            Link::Iwd(_) => Ok(()),
+        }
+    }
 }
 
 const NETWORK_MANAGER: &str = "org.freedesktop.NetworkManager";
@@ -467,7 +663,7 @@ pub fn quality(strength: u8) -> &'static str {
         4 => "Excellent",
         3 => "Good",
         2 => "Fair",
-        _ => "Weak",
+        _ => "Poor",
     }
 }
 
@@ -514,6 +710,8 @@ mod tests {
                 hidden: false,
                 metered: None,
                 address: None,
+                sends_name: None,
+                fixed: None,
             }],
             ..Default::default()
         };
@@ -629,4 +827,93 @@ fn leaves_and_rejoins() {
     let current = state.unwrap().current.unwrap();
     assert_eq!(current.phase, Some(Phase::Connected));
     println!("{current:#?}");
+}
+
+#[cfg(test)]
+mod details {
+    use super::*;
+
+    fn saved(ssid: &str, security: Security) -> Saved {
+        Saved {
+            id: "/1".into(),
+            name: ssid.into(),
+            ssid: ssid.as_bytes().to_vec(),
+            security,
+            autoconnect: true,
+            hidden: false,
+            metered: None,
+            address: None,
+            sends_name: None,
+            fixed: None,
+        }
+    }
+
+    #[test]
+    fn a_shared_network_says_all_it_takes_to_join() {
+        let text = |saved: &Saved, password| {
+            shared(saved, password).map(|said| String::from_utf8(said).unwrap())
+        };
+        let mut home = saved(r#"My;net:"a\b","#, Security::Personal);
+        assert_eq!(
+            text(&home, Some("pass;word")).as_deref(),
+            Some(r#"WIFI:S:My\;net\:\"a\\b\"\,;T:WPA;P:pass\;word;;"#)
+        );
+        assert_eq!(text(&home, None), None);
+        home.hidden = true;
+        home.security = Security::Open;
+        assert!(text(&home, None).unwrap().ends_with(";T:nopass;H:true;;"));
+        assert_eq!(text(&saved("Work", Security::Enterprise), Some("x")), None);
+        // The longest there is still fits a code.
+        let long = saved(&";".repeat(32), Security::Personal);
+        let said = shared(&long, Some(&"\\".repeat(63))).unwrap();
+        assert!(crate::qr::encode(&said).is_some());
+    }
+
+    #[test]
+    fn a_typed_address_is_checked_as_android_does() {
+        let ip = |last| Ipv4Addr::new(192, 168, 1, last);
+        assert_eq!(
+            Fixed::typed([" 192.168.1.50 ", "192.168.1.1", "", "", ""]),
+            Ok(Fixed { address: ip(50), prefix: 24, gateway: Some(ip(1)), dns: vec![ip(1)] })
+        );
+        assert_eq!(
+            Fixed::typed(["192.168.1.50", "", "16", "192.168.1.2", "192.168.1.3"]),
+            Ok(Fixed { address: ip(50), prefix: 16, gateway: None, dns: vec![ip(2), ip(3)] })
+        );
+        for (typed, wrong) in [
+            (["", "", "", "", ""], "IP"),
+            (["0.0.0.0", "", "", "", ""], "IP"),
+            (["192.168.1", "", "", "", ""], "IP"),
+            (["192.168.1.5", "x", "", "", ""], "gateway"),
+            (["192.168.1.5", "", "33", "", ""], "prefix"),
+            (["192.168.1.5", "", "0", "", ""], "prefix"),
+            (["192.168.1.5", "", "", "", "1.1"], "DNS"),
+        ] {
+            assert!(Fixed::typed(typed).unwrap_err().contains(wrong), "{typed:?}");
+        }
+    }
+
+    #[test]
+    fn masks_follow_the_prefix() {
+        for (prefix, said) in [(24, "255.255.255.0"), (20, "255.255.240.0"), (32, "255.255.255.255"), (0, "0.0.0.0")] {
+            assert_eq!(mask(prefix), said);
+        }
+    }
+
+    #[test]
+    fn iw_says_the_speeds_and_the_generation() {
+        let said = "Connected to x (on wlan0)\n\tfreq: 5200.0\n\
+            \trx bitrate: 866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2\n\
+            \ttx bitrate: 780.0 MBit/s VHT-MCS 8 80MHz short GI VHT-NSS 2\n";
+        assert_eq!(
+            Speeds::told(said),
+            Speeds { send: Some(780), receive: Some(867), generation: Some("Wi‑Fi 5") }
+        );
+        let kind = |line: &str| Speeds::told(line).generation;
+        assert_eq!(kind("freq: 5955\ntx bitrate: 6 MBit/s\nrx bitrate: 1 MBit/s 80MHz HE-MCS 1"), Some("Wi‑Fi 6E"));
+        assert_eq!(kind("freq: 2437\ntx bitrate: 9 MBit/s 20MHz HE-MCS 1"), Some("Wi‑Fi 6"));
+        assert_eq!(kind("tx bitrate: 9 MBit/s 320MHz EHT-MCS 1"), Some("Wi‑Fi 7"));
+        assert_eq!(kind("tx bitrate: 72.2 MBit/s MCS 7 short GI"), Some("Wi‑Fi 4"));
+        assert_eq!(Speeds::told("Not connected."), Speeds::default());
+    }
 }

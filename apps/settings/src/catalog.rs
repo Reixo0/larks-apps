@@ -247,18 +247,24 @@ const fn lead(items: &'static [Item]) -> Section {
 /// The switch on the fingerprint screen, over the fingers.
 pub static FINGERPRINT_UNLOCK: Item = item(
     "fingerprint.unlock",
-    "Unlock with a fingerprint",
+    "Unlock your phone",
     Kind::Toggle(true),
 )
-.icon(Icon::Fingerprint)
 .larks("lockScreen.fingerprintUnlock");
+
+/// Whether Settings' own question takes a finger; else only the PIN.
+pub static FINGERPRINT_APPS: Item = item(
+    "fingerprint.apps",
+    "Verify that it's you in apps",
+    Kind::Toggle(true),
+);
 
 pub static FINGERPRINT_SCREEN_OFF: Item = item(
     "fingerprint.screenoff",
-    "Screen-off fingerprint unlock",
+    "Screen-off Fingerprint Unlock",
     Kind::Toggle(true),
 )
-.detail("Unlock using fingerprint when the screen is off")
+.detail("Use Fingerprint Unlock even when the screen is off")
 .larks("lockScreen.screenOffFingerprintUnlock");
 
 /// How long the session stays open once the screen goes dark, in seconds;

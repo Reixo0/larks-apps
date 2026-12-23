@@ -98,6 +98,10 @@ pub struct TextInput {
     /// The text is a secret, such as a password: shown as one dot per
     /// character, and never copied out.
     secret: bool,
+    /// Only digits are asked for: the keyboard shows its number keys.
+    digits: bool,
+    /// A single line stands in the middle of the field.
+    centered: bool,
     /// Text size and line height in place of the field's own (16 and 22
     /// dp), for a field that shows its text larger.
     size: Option<(Pixels, Pixels)>,
@@ -138,6 +142,8 @@ impl TextInput {
             scroll: ScrollHandle::new(),
             reveal: false,
             secret: false,
+            digits: false,
+            centered: false,
             size: None,
             blink_start: Instant::now(),
             painted_focused: false,
@@ -198,6 +204,16 @@ impl TextInput {
     pub fn set_secret(&mut self, secret: bool, cx: &mut Context<Self>) {
         self.secret = secret;
         cx.notify();
+    }
+
+    /// Asks for digits, on the keyboard's number keys.
+    pub fn set_digits(&mut self) {
+        self.digits = true;
+    }
+
+    /// Puts the text in the middle of the field, which has one line.
+    pub fn set_centered(&mut self) {
+        self.centered = true;
     }
 
     /// Where byte `index` of the text is in what the field shows.
@@ -664,6 +680,7 @@ impl EntityInputHandler for TextInput {
     ) -> TextInputConfiguration {
         TextInputConfiguration {
             secret: self.secret,
+            digits: self.digits,
             ..Default::default()
         }
     }
@@ -788,6 +805,8 @@ struct TextElement {
 }
 
 struct PrepaintState {
+    /// The field, moved to where its text starts.
+    bounds: Bounds<Pixels>,
     layout: Option<Shaped>,
     cursor: Option<PaintQuad>,
     selection: Vec<PaintQuad>,
@@ -846,6 +865,14 @@ impl Element for TextElement {
             Metrics::of(window),
             window,
         );
+        let mut bounds = bounds;
+        if input.centered {
+            let line = layout.lines.first();
+            let wide = line.map_or(px(0.), |line| line.size(layout.line_height).width);
+            // An empty field has its cursor there, whatever its hint.
+            let wide = if input.content.is_empty() { px(0.) } else { wide };
+            bounds.origin.x += ((bounds.size.width - wide) / 2.).max(px(0.));
+        }
         let accent = input.accent;
         let selected_range =
             input.shown(input.selected_range.start)..input.shown(input.selected_range.end);
@@ -885,6 +912,7 @@ impl Element for TextElement {
             (rows.collect(), None)
         };
         PrepaintState {
+            bounds,
             layout: Some(layout),
             cursor,
             selection,
@@ -911,6 +939,7 @@ impl Element for TextElement {
             window.paint_quad(selection)
         }
         let layout = prepaint.layout.take().unwrap();
+        let bounds = prepaint.bounds;
         let mut origin = bounds.origin;
         for line in &layout.lines {
             line.paint(

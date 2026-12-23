@@ -176,6 +176,7 @@ impl Iwd {
         state.device = Some(Device {
             path: device_path.clone(),
             address: get(device, "Address").unwrap_or_default(),
+            interface: get(device, "Name").unwrap_or_default(),
         });
         if station.is_none() {
             return Ok(state);
@@ -367,6 +368,8 @@ fn known_network(path: &str, props: &Props) -> Option<Saved> {
         hidden: get(props, "Hidden").unwrap_or(false),
         metered: None,
         address: None,
+        sends_name: None,
+        fixed: None,
     })
 }
 

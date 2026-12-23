@@ -333,6 +333,10 @@ pub struct Look {
     /// A page's main switch: its fill, and the text on it.
     pub container: u32,
     pub on_container: u32,
+    /// Android's bottom sheets (surfaceContainerLow), and the keys and round
+    /// buttons on them (surfaceContainerHighest).
+    pub sheet: u32,
+    pub key: u32,
     /// The accent for text on opaque surfaces: readable against canvas.
     pub accent_text: u32,
     /// Alpha of the glass tint behind the whole window. At 1.0 the window is
@@ -445,6 +449,8 @@ impl Look {
             on_accent: on(accent),
             container: lerp_rgb(palette.canvas, accent, 0.35),
             on_container: palette.foreground,
+            sheet: palette.canvas,
+            key: palette.control,
             accent_text: readable_toward(accent, palette.foreground, palette.canvas),
             window_alpha: window_alpha.clamp(MIN_WINDOW_ALPHA, 1.0),
             panel_alpha: panel_alpha.clamp(0.0, 1.0),
@@ -498,6 +504,8 @@ impl Look {
                 .as_u64()
                 .map_or(own, |argb| (argb & 0xFF_FFFF) as u32)
         };
+        self.sheet = color("surface_container_low", self.sheet);
+        self.key = color("surface_container_highest", self.key);
         let own = self.palette;
         self.palette = palette::Palette {
             canvas: color("surface_container", own.canvas),

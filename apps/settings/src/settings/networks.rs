@@ -10,27 +10,14 @@ use std::future::Future;
 use std::rc::Rc;
 
 use larks_look_gpui::{Icon, dp, icon, island, solid};
-use gpui::{Context, Div, FontWeight, SharedString, Window, div, prelude::*};
+use gpui::{Context, Div, SharedString, Window, div, prelude::*};
 
-use super::parts::{Fill, ROW_PAD, RUN_GAP};
+use super::parts::RUN_GAP;
 use super::{Dialog, Layer, Screen, Settings};
 use crate::wifi::{self, Address, Metered, Phase, Security};
 
-
-const METERED: [(Metered, &str); 3] = [
-    (Metered::Auto, "Detect automatically"),
-    (Metered::Yes, "Metered"),
-    (Metered::No, "Not metered"),
-];
-
-const ADDRESSES: [(Address, &str); 3] = [
-    (Address::Default, "Phone's default"),
-    (Address::Random, "Private address"),
-    (Address::Device, "Device address"),
-];
-
 /// Signal bars for a strength in percent.
-fn signal(strength: u8) -> Icon {
+pub(super) fn signal(strength: u8) -> Icon {
     match wifi::bars(strength) {
         4 => Icon::WifiFull,
         3 => Icon::WifiGood,
@@ -40,7 +27,7 @@ fn signal(strength: u8) -> Icon {
 }
 
 /// Why the manager said no, for a note.
-fn refused(error: &zbus::Error) -> &'static str {
+pub(super) fn refused(error: &zbus::Error) -> &'static str {
     match error {
         zbus::Error::MethodError(name, _, _)
             if name.contains("PermissionDenied") || name.contains("NotAuthorized") =>
@@ -49,11 +36,6 @@ fn refused(error: &zbus::Error) -> &'static str {
         }
         _ => "it did not work",
     }
-}
-
-/// The address alone, without its prefix length.
-fn bare(address: &str) -> &str {
-    address.split('/').next().unwrap_or(address)
 }
 
 impl Settings {
@@ -290,7 +272,7 @@ impl Settings {
     }
 
     /// The network the phone is on or joining, when it is saved one `id`.
-    fn on_network(&self, id: &str) -> Option<&wifi::Current> {
+    pub(super) fn on_network(&self, id: &str) -> Option<&wifi::Current> {
         let state = &self.wifi.state;
         state
             .current
@@ -299,7 +281,7 @@ impl Settings {
     }
 
     /// Saved network `id`'s bars and how it stands.
-    fn standing(&self, id: &str) -> (Icon, &'static str) {
+    pub(super) fn standing(&self, id: &str) -> (Icon, &'static str) {
         let wifi = &self.wifi;
         let near = wifi.state.in_range(id);
         if let Some(current) = self.on_network(id) {
@@ -319,226 +301,6 @@ impl Settings {
             }
             None => (Icon::Wifi, "Not in range"),
         }
-    }
-
-    /// One saved network: how it stands with Connect or Disconnect and
-    /// Forget, the connection while the phone is on it, and how it is
-    /// joined.
-    pub(super) fn network(
-        &self,
-        id: &SharedString,
-        layer: Layer,
-        cx: &mut Context<Self>,
-    ) -> Vec<Div> {
-        let state = &self.wifi.state;
-        let Some(saved) = state.saved(id) else {
-            return vec![self.chip_row("This network is no longer saved")];
-        };
-        let live = layer.live();
-        let current = self.on_network(id);
-        let near = state.in_range(id).cloned();
-        let (glyph, status) = self.standing(id);
-
-        let leave = current.is_some();
-        let join = near.clone().filter(|_| !leave && state.enabled);
-        let connect = if leave {
-            Some(self.button(
-                "disconnect",
-                "Disconnect",
-                Fill::Control,
-                live,
-                cx,
-                |this, _, cx| this.disconnect(cx),
-            ))
-        } else {
-            join.clone().map(|network| {
-                self.button(
-                    "connect",
-                    "Connect",
-                    Fill::Accent,
-                    live,
-                    cx,
-                    move |this, window, cx| this.join(network.clone(), None, window, cx),
-                )
-            })
-        };
-        let forget = {
-            let saved = saved.clone();
-            self.button(
-                "forget",
-                "Forget",
-                Fill::Danger,
-                live,
-                cx,
-                move |this, _, cx| this.ask_forget(saved.clone(), cx),
-            )
-        };
-        let hero = island(&self.look)
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(dp(6.))
-            .p(dp(ROW_PAD))
-            .pt(dp(22.))
-            .child(self.tile(glyph, 56.))
-            .child(
-                div()
-                    .pt(dp(6.))
-                    .text_size(dp(20.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(saved.name.clone()),
-            )
-            .child(
-                div()
-                    .text_color(solid(self.look.palette.secondary))
-                    .child(status),
-            )
-            .child(
-                self.buttons(connect.into_iter().chain([forget]))
-                    .w_full()
-                    .pt(dp(12.)),
-            );
-        let mut parts = vec![hero];
-
-        if let Some(current) = current.filter(|current| current.phase == Some(Phase::Connected)) {
-            let mut info: Vec<(&str, String)> = Vec::new();
-            if let Some(strength) = current.strength {
-                info.push((
-                    "Signal",
-                    format!("{} · {strength}%", say(wifi::quality(strength))),
-                ));
-            }
-            if let Some(frequency) = current.frequency {
-                info.push(("Band", wifi::band(frequency).to_owned()));
-            }
-            if let Some(bitrate) = current.bitrate {
-                info.push(("Link speed", format!("{bitrate} Mb/s")));
-            }
-            let security = current.security.unwrap_or(saved.security);
-            info.push(("Security", security.label().to_owned()));
-            if let Some(ipv4) = &current.ipv4 {
-                info.push(("IP address", bare(ipv4).to_owned()));
-            }
-            if let Some(gateway) = &current.gateway {
-                info.push(("Gateway", gateway.clone()));
-            }
-            if !current.dns.is_empty() {
-                info.push(("DNS", current.dns.join(", ")));
-            }
-            if let Some(ipv6) = current
-                .ipv6
-                .iter()
-                .find(|address| !address.starts_with("fe80"))
-            {
-                info.push(("IPv6 address", bare(ipv6).to_owned()));
-            }
-            if let Some(device) = &state.device {
-                info.push(("MAC address", device.address.clone()));
-            }
-            parts.push(self.chip_row("Connection"));
-            parts.push(
-                self.rows_island(info.into_iter(), |(title, value), ends| {
-                    self.row(title, None, title, Some(value.into()), ends)
-                }),
-            );
-        }
-
-        parts.push(self.chip_row("Joining"));
-        let mut rows: Vec<gpui::Stateful<Div>> = Vec::new();
-        let autoconnect = saved.autoconnect;
-        let row = self.row(
-            "autoconnect",
-            None,
-            "Join by itself",
-            Some("Whenever the network is in range".into()),
-            (true, false),
-        );
-        let saved_id = saved.id.clone();
-        rows.push(self.live(
-            row.child(self.toggle(autoconnect)),
-            live,
-            cx,
-            move |this, _, cx| this.set_autoconnect(&saved_id, !autoconnect, cx),
-        ));
-        if let Some(metered) = saved.metered {
-            let picked = METERED.iter().position(|(m, _)| *m == metered).unwrap_or(0);
-            let row = self
-                .row(
-                    "metered",
-                    None,
-                    "Metered",
-                    Some(METERED[picked].1.into()),
-                    (false, false),
-                );
-            let id = saved.id.clone();
-            rows.push(self.live(row, live, cx, move |this, _, cx| {
-                let id = id.clone();
-                this.show(
-                    Dialog::Pick {
-                        title: "Metered".into(),
-                        options: METERED.iter().map(|(_, label)| (*label).into()).collect(),
-                        picked,
-                        pick: Rc::new(move |this, option, _, cx| {
-                            this.set_metered(&id, METERED[option].0, cx)
-                        }),
-                    },
-                    cx,
-                )
-            }));
-        }
-        if let Some(address) = saved.address {
-            let picked = ADDRESSES
-                .iter()
-                .position(|(a, _)| *a == address)
-                .unwrap_or(0);
-            let row = self
-                .row(
-                    "address",
-                    None,
-                    "Address",
-                    Some(ADDRESSES[picked].1.into()),
-                    (false, false),
-                );
-            let id = saved.id.clone();
-            rows.push(self.live(row, live, cx, move |this, _, cx| {
-                let id = id.clone();
-                this.show(
-                    Dialog::Pick {
-                        title: "Address".into(),
-                        options: ADDRESSES.iter().map(|(_, label)| (*label).into()).collect(),
-                        picked,
-                        pick: Rc::new(move |this, option, _, cx| {
-                            this.set_address(&id, ADDRESSES[option].0, cx)
-                        }),
-                    },
-                    cx,
-                )
-            }));
-        }
-        if let Some(network) = join.filter(|network| network.security.password()) {
-            let row = self
-                .row(
-                    "new-password",
-                    None,
-                    "Join with a new password",
-                    None,
-                    (false, false),
-                )
-                .text_color(solid(self.look.accent_text))
-                .font_weight(FontWeight::SEMIBOLD);
-            rows.push(self.live(row, live, cx, move |this, window, cx| {
-                this.ask_password(network.clone(), None, window, cx)
-            }));
-        }
-        // The last row is rounded as the island is.
-        let count = rows.len();
-        let radius = gpui::px(self.look.group_radius());
-        let rows = rows
-            .into_iter()
-            .enumerate()
-            .map(|(ix, row)| row.when(ix + 1 == count, |row| row.rounded_b(radius)));
-        parts.push(self.rows_island(rows, |row, _| row));
-        parts
     }
 
     /// Wi-Fi's line under its title on the home screen.
@@ -683,7 +445,7 @@ impl Settings {
         cx.notify();
     }
 
-    fn disconnect(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn disconnect(&mut self, cx: &mut Context<Self>) {
         let Some((link, device)) = self.wifi_link() else {
             return;
         };
@@ -703,7 +465,7 @@ impl Settings {
         .detach();
     }
 
-    fn ask_forget(&mut self, saved: wifi::Saved, cx: &mut Context<Self>) {
+    pub(super) fn ask_forget(&mut self, saved: wifi::Saved, cx: &mut Context<Self>) {
         let consequence = if saved.security.password() {
             "The phone stops joining it, and its password is deleted."
         } else {
@@ -711,7 +473,7 @@ impl Settings {
         };
         self.show(
             Dialog::Confirm {
-                title: fill("Forget {name}?", &[("name", &saved.name)]).into(),
+                title: "Forget network?".into(),
                 consequence: consequence.into(),
                 action: "Forget",
                 confirm: Rc::new(move |this, window, cx| this.forget(saved.clone(), window, cx)),
@@ -745,7 +507,7 @@ impl Settings {
         .detach();
     }
 
-    fn set_autoconnect(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_autoconnect(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         self.change_saved(
             id,
             |saved| saved.autoconnect = on,
@@ -754,7 +516,7 @@ impl Settings {
         );
     }
 
-    fn set_metered(&mut self, id: &str, metered: Metered, cx: &mut Context<Self>) {
+    pub(super) fn set_metered(&mut self, id: &str, metered: Metered, cx: &mut Context<Self>) {
         self.change_saved(
             id,
             |saved| saved.metered = Some(metered),
@@ -763,11 +525,31 @@ impl Settings {
         );
     }
 
-    fn set_address(&mut self, id: &str, address: Address, cx: &mut Context<Self>) {
+    /// The network sees the new address once the phone joins again, which it
+    /// does at once when it is on it.
+    pub(super) fn set_address(&mut self, id: &str, address: Address, cx: &mut Context<Self>) {
+        let device = self.on_network(id).and(self.wifi.state.device.clone());
         self.change_saved(
             id,
             |saved| saved.address = Some(address),
-            move |link, saved| async move { link.set_address(&saved, address).await },
+            move |link, saved| async move {
+                link.set_address(&saved, address).await?;
+                if let Some(device) = device
+                    && let Err(failure) = link.rejoin(&device, &saved).await
+                {
+                    eprintln!("settings: joining again: {}", failure.label());
+                }
+                Ok(())
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn set_sends_name(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        self.change_saved(
+            id,
+            |saved| saved.sends_name = Some(on),
+            move |link, saved| async move { link.set_sends_name(&saved, on).await },
             cx,
         );
     }

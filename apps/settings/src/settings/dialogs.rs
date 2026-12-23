@@ -5,20 +5,19 @@
 use larks_look::words::fill;
 use std::time::Instant;
 
-use larks_look::decelerate;
-use larks_look_gpui::input::TextInput;
-use larks_look_gpui::{Icon, dp, icon, say, solid};
 use gpui::{
     Context, Div, Entity, Focusable, FontWeight, SharedString, Stateful, Window, div, prelude::*,
     px,
 };
+use larks_look::decelerate;
+use larks_look_gpui::input::TextInput;
+use larks_look_gpui::{Icon, dp, icon, say, solid};
 
 use super::bound::PinRequest;
 use super::page::FAINT;
 use super::{Dialog, Settings};
 use crate::bluetooth::Ask;
 use crate::larks;
-use crate::lock;
 use crate::wifi::{self, Security};
 
 /// A SIM PIN: 4 to 8 digits.
@@ -51,6 +50,22 @@ const OPTION_GAP: f32 = 26.0;
 /// The longest title Android's larger size has room for.
 const LONG_TITLE: usize = 26;
 
+/// `password` can take the place of a saved one, or is empty and leaves it.
+pub(super) fn long_enough(password: &str, security: Security) -> bool {
+    password.is_empty() || password.chars().count() >= shortest(security)
+}
+
+/// How long `dialog` takes to come, or to leave; the sheet that asks for the
+/// PIN slides, as Android's (AuthContainerView).
+pub(super) fn fade(dialog: &Dialog, comes: bool) -> u64 {
+    match (dialog, comes) {
+        (Dialog::Verify, true) => 250,
+        (Dialog::Verify, false) => 350,
+        (Dialog::PinPage(_), _) => 250,
+        _ => FADE,
+    }
+}
+
 impl Settings {
     /// The dialog over everything else, and the one that just closed while it
     /// fades. A tap beside the dialog closes it.
@@ -70,16 +85,21 @@ impl Settings {
         let both = [(closing, false), (self.dialog.as_ref(), true)];
         let room = f32::max(self.keyboard.height(now), f32::from(dp(PAD)));
         // Between two dialogs the dark stays as it is.
-        let dark = both
-            .iter()
-            .filter_map(|(each, live)| {
-                let (dialog, tween) = (*each)?;
-                let there = tween.segment(0, FADE).progress(now);
-                (!matches!(dialog, Dialog::Brightness))
-                    .then_some(if *live { there } else { 1.0 - there })
-            })
-            .fold(0.0, f32::max);
-        if dark > 0.0 || self.dialog.as_ref().is_some_and(|(each, _)| !matches!(each, Dialog::Brightness)) {
+        let dark =
+            both.iter()
+                .filter_map(|(each, live)| {
+                    let (dialog, tween) = (*each)?;
+                    let there = tween.segment(0, fade(dialog, *live)).progress(now);
+                    (!matches!(dialog, Dialog::Brightness | Dialog::PinPage(_)))
+                        .then_some(if *live { there } else { 1.0 - there })
+                })
+                .fold(0.0, f32::max);
+        if dark > 0.0
+            || self
+                .dialog
+                .as_ref()
+                .is_some_and(|(each, _)| !matches!(each, Dialog::Brightness | Dialog::PinPage(_)))
+        {
             let scrim = div()
                 .id("scrim")
                 .absolute()
@@ -94,14 +114,23 @@ impl Settings {
             });
         }
         for (each, live) in both {
-            let Some((dialog, tween)) = each else { continue };
-            if matches!(dialog, Dialog::Brightness) {
+            let Some((dialog, tween)) = each else {
+                continue;
+            };
+            if matches!(
+                dialog,
+                Dialog::Brightness | Dialog::Verify | Dialog::PinPage(_)
+            ) {
                 continue;
             }
             let there = decelerate(tween.segment(0, FADE).progress(now));
             layers.push(
                 div()
-                    .id(if live { "dialog-place" } else { "closing-place" })
+                    .id(if live {
+                        "dialog-place"
+                    } else {
+                        "closing-place"
+                    })
                     .absolute()
                     .inset_0()
                     .px(dp(MARGIN))
@@ -190,16 +219,14 @@ impl Settings {
                         .child(say(option.clone()));
                     self.pressable(row, cx, move |this, _, cx| this.tick(ix, cx))
                 });
-                island
-                    .child(self.list_title(title.clone()))
-                    .child(
-                        div()
-                            .id("tick-rows")
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .pb(dp(8.))
-                            .children(rows),
-                    )
+                island.child(self.list_title(title.clone())).child(
+                    div()
+                        .id("tick-rows")
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .pb(dp(8.))
+                        .children(rows),
+                )
             }
             Dialog::Confirm {
                 title,
@@ -226,11 +253,7 @@ impl Settings {
                     .child(self.dialog_title(network.name.clone()))
                     .child(self.said(said, error.is_some()))
                     .child(self.dialog_field(&self.password, true, cx))
-                    .child(self.answers(
-                        "Join",
-                        typed >= shortest(network.security),
-                        cx,
-                    ))
+                    .child(self.answers("Join", typed >= shortest(network.security), cx))
             }
             Dialog::Pin { error } => {
                 let tries = super::cellular::tries(self.mobile.state.pin_retries);
@@ -275,42 +298,11 @@ impl Settings {
                     false,
                 ))
                 .child(self.answers("Keep", true, cx)),
-            Dialog::LockPin { error, fingers } => {
-                let ready = !self.password.read(cx).text().is_empty() && self.new_pin_typed(cx);
-                let said = error.unwrap_or(if *fingers {
-                    "Fingerprints need a PIN. Your account password, then 4 to 16 digits twice"
-                } else {
-                    "Your account password, then 4 to 16 digits twice"
-                });
-                self.form(island)
-                    .child(self.dialog_title("Set a PIN"))
-                    .child(self.said(said, error.is_some()))
-                    .child(self.dialog_field(&self.password, true, cx))
-                    .child(self.dialog_field(&self.new_pin, false, cx))
-                    .child(self.dialog_field(&self.pin_again, false, cx))
-                    .child(self.answers("Set", ready && !self.lock.busy, cx))
+            Dialog::Modify { id, by_hand, error } => {
+                self.modify_card(island, id, *by_hand, *error, cx)
             }
-            Dialog::ChangePin { error } => {
-                let ready =
-                    lock::may_be_pin(self.current_pin.read(cx).text()) && self.new_pin_typed(cx);
-                let said = error.unwrap_or("The PIN set now, then 4 to 16 new digits twice");
-                self.form(island)
-                    .child(self.dialog_title("Change the PIN"))
-                    .child(self.said(said, error.is_some()))
-                    .child(self.dialog_field(&self.current_pin, true, cx))
-                    .child(self.dialog_field(&self.new_pin, false, cx))
-                    .child(self.dialog_field(&self.pin_again, false, cx))
-                    .child(self.answers("Change", ready && !self.lock.busy, cx))
-            }
-            Dialog::CheckPin { error } => {
-                let ready = lock::may_be_pin(self.current_pin.read(cx).text());
-                let said = error.unwrap_or("Fingerprints change only after the PIN");
-                self.form(island)
-                    .child(self.dialog_title("Enter the PIN"))
-                    .child(self.said(said, error.is_some()))
-                    .child(self.dialog_field(&self.current_pin, true, cx))
-                    .child(self.answers("Next", ready && !self.lock.busy, cx))
-            }
+            // Drawn by `verify_sheet` and `pin_page_layer`.
+            Dialog::Verify | Dialog::PinPage(_) => island,
             Dialog::ClearPin { error } => {
                 let ready = !self.password.read(cx).text().is_empty();
                 let fingers = self
@@ -445,29 +437,13 @@ impl Settings {
                     .child(self.dialog_field(&self.clock_field, false, cx))
                     .child(self.answers("Set", typed, cx))
             }
-            Dialog::Finger { finger } => {
+            Dialog::Finger { .. } => {
                 let named = !self.finger_field.read(cx).text().trim().is_empty();
-                let form = self
-                    .form(island)
-                    .child(self.dialog_title(if finger.is_some() {
-                        "Fingerprint"
-                    } else {
-                        "Add a fingerprint"
-                    }))
+                self.form(island)
+                    .child(self.dialog_title("Fingerprint"))
                     .child(self.said("A name to tell it from the others", false))
-                    .child(self.dialog_field(&self.finger_field, false, cx));
-                match finger.clone() {
-                    None => form.child(self.answers("Next", named, cx)),
-                    Some(finger) => form.child(self.dialog_buttons([
-                        self.dialog_button("remove", "Remove", false, true, cx, move |this, window, cx| {
-                            this.dismiss(window, cx);
-                            this.ask_remove_finger(finger.clone(), cx);
-                        }),
-                        self.dialog_button("answer", "Rename", true, named, cx, |this, window, cx| {
-                            this.submit_dialog(window, cx)
-                        }),
-                    ])),
-                }
+                    .child(self.dialog_field(&self.finger_field, false, cx))
+                    .child(self.answers("Rename", named, cx))
             }
             Dialog::Hidden { error } => {
                 let named = !self.hidden_name.read(cx).text().trim().is_empty();
@@ -488,7 +464,7 @@ impl Settings {
     }
 
     /// A dialog of text, fields and answers.
-    fn form(&self, island: Stateful<Div>) -> Stateful<Div> {
+    pub(super) fn form(&self, island: Stateful<Div>) -> Stateful<Div> {
         island.px(dp(PAD)).pt(dp(TOP)).pb(dp(16.))
     }
 
@@ -507,15 +483,12 @@ impl Settings {
 
     /// The title over a list, which goes from edge to edge.
     pub(super) fn list_title(&self, title: impl Into<SharedString>) -> Div {
-        self.dialog_title(title)
-            .px(dp(PAD))
-            .mt(dp(TOP))
-            .mb(dp(7.))
+        self.dialog_title(title).px(dp(PAD)).mt(dp(TOP)).mb(dp(7.))
     }
 
     /// What a dialog says under its title; in the error colour when it says
     /// what went wrong.
-    fn said(&self, said: impl Into<SharedString>, wrong: bool) -> Div {
+    pub(super) fn said(&self, said: impl Into<SharedString>, wrong: bool) -> Div {
         let ink = if wrong {
             self.look.palette.error
         } else {
@@ -531,7 +504,12 @@ impl Settings {
     /// A text field in a dialog, over a line that takes the accent while it
     /// has the focus. A secret one ends in a button that shows what is typed,
     /// or hides it again.
-    fn dialog_field(&self, input: &Entity<TextInput>, secret: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn dialog_field(
+        &self,
+        input: &Entity<TextInput>,
+        secret: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let reveal = secret.then(|| {
             let label = if self.revealed { "Hide" } else { "Show" };
             let button = div()
@@ -560,8 +538,13 @@ impl Settings {
         } else {
             (1., self.look.palette.outline)
         };
+        // The whole field takes a tap, not only its line of text.
+        let field = input.focus_handle(cx);
         div()
             .relative()
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                window.focus(&field, cx)
+            })
             .h(dp(44.))
             .pt(dp(2.))
             .flex()
@@ -643,7 +626,7 @@ impl Settings {
     }
 
     /// Cancel, and the button that does what the dialog is for.
-    fn answers(&self, action: &'static str, ready: bool, cx: &mut Context<Self>) -> Div {
+    pub(super) fn answers(&self, action: &'static str, ready: bool, cx: &mut Context<Self>) -> Div {
         self.dialog_buttons([
             self.cancel_button(cx),
             self.dialog_button("answer", action, true, ready, cx, |this, window, cx| {
@@ -761,41 +744,9 @@ impl Settings {
                 self.answer_pairing(Some(typed), window, cx);
             }
             Dialog::Keep { token, .. } => self.answer_keep(token, true, window, cx),
-            Dialog::LockPin { fingers, .. } => {
-                if password.is_empty() {
-                    return;
-                }
-                match self.new_pin(cx) {
-                    Ok(Some(pin)) => self.send_pin(
-                        PinRequest::Set {
-                            password,
-                            pin,
-                            fingers,
-                        },
-                        window,
-                        cx,
-                    ),
-                    Ok(None) => {}
-                    Err(differ) => self.ask_lock_pin(Some(differ), fingers, window, cx),
-                }
-            }
-            Dialog::ChangePin { .. } => {
-                let current = self.current_pin.read(cx).text().to_owned();
-                if !lock::may_be_pin(&current) {
-                    return;
-                }
-                match self.new_pin(cx) {
-                    Ok(Some(pin)) => self.send_pin(PinRequest::Change { current, pin }, window, cx),
-                    Ok(None) => {}
-                    Err(differ) => self.ask_change_pin(Some(differ), window, cx),
-                }
-            }
-            Dialog::CheckPin { .. } => {
-                let pin = self.current_pin.read(cx).text().to_owned();
-                if lock::may_be_pin(&pin) {
-                    self.open_session(pin, window, cx);
-                }
-            }
+            Dialog::Modify { .. } => self.submit_modify(window, cx),
+            Dialog::Verify => self.submit_pin(window, cx),
+            Dialog::PinPage(_) => self.submit_pin_page(window, cx),
             Dialog::ClearPin { .. } => {
                 if !password.is_empty() {
                     self.send_pin(PinRequest::Clear { password }, window, cx);
@@ -873,25 +824,6 @@ impl Settings {
         window.focus(&self.hidden_name.focus_handle(cx), cx);
     }
 
-    /// Both new PIN fields hold 4 to 16 digits.
-    fn new_pin_typed(&self, cx: &Context<Self>) -> bool {
-        lock::valid_pin(self.new_pin.read(cx).text())
-            && lock::valid_pin(self.pin_again.read(cx).text())
-    }
-
-    /// The new PIN once typed the same twice; None while it is not typed
-    /// yet, and why it is asked again when the two differ.
-    fn new_pin(&self, cx: &Context<Self>) -> Result<Option<String>, &'static str> {
-        let (pin, again) = (self.new_pin.read(cx).text(), self.pin_again.read(cx).text());
-        if !self.new_pin_typed(cx) {
-            Ok(None)
-        } else if pin != again {
-            Err("The two new PINs differ")
-        } else {
-            Ok(Some(pin.to_owned()))
-        }
-    }
-
     /// Empties the password and PIN fields and hides what they hold.
     pub(super) fn clear_secrets(&mut self, cx: &mut Context<Self>) {
         self.revealed = false;
@@ -901,6 +833,7 @@ impl Settings {
             &self.current_pin,
             &self.new_pin,
             &self.pin_again,
+            &self.account_password,
         ] {
             field.update(cx, |input, cx| {
                 input.clear(cx);

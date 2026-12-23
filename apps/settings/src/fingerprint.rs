@@ -18,10 +18,12 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Lines, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::time::{Duration, Instant};
 
+use futures_lite::StreamExt;
 use serde_json::{Value, json};
 use zbus::Connection;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
 const NAME: &str = "net.reactivated.Fprint";
 const DEVICE: &str = "net.reactivated.Fprint.Device";
@@ -71,19 +73,199 @@ pub fn save_names(names: &HashMap<String, String>) -> std::io::Result<()> {
     std::fs::rename(&temporary, &file)
 }
 
-/// Where the sensor is on the panel, as fractions of its width and height:
-/// left, top, width, height. None for a reader not under the screen.
-pub fn sensor() -> Option<[f32; 4]> {
-    let place: serde_json::Value =
-        serde_json::from_slice(&std::fs::read("/etc/larks/fingerprint.json").ok()?).ok()?;
+/// Where an optical sensor is on the panel, all as parts of the panel's
+/// width: how far its left edge is from the left, its top edge from the
+/// bottom, and its width and height. A window need not start at the panel's
+/// top, but it ends at its bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sensor {
+    left: f32,
+    up: f32,
+    width: f32,
+    height: f32,
+}
+
+impl Sensor {
+    /// Left, top, width and height in an upright window of this size.
+    pub fn place(self, window: (f32, f32)) -> [f32; 4] {
+        [
+            self.left * window.0,
+            window.1 - self.up * window.0,
+            self.width * window.0,
+            self.height * window.0,
+        ]
+    }
+}
+
+fn reader() -> Option<Value> {
+    serde_json::from_slice(&std::fs::read("/etc/larks/fingerprint.json").ok()?).ok()
+}
+
+/// None for a reader not under the screen.
+pub fn sensor() -> Option<Sensor> {
+    sensor_in(&reader()?)
+}
+
+/// How many touches this phone's reader takes for a finger. fprintd names the
+/// most any reader of the driver takes, and larksd passes that on.
+pub fn touches() -> Option<u32> {
+    let touches = reader()?["enroll_touches"].as_u64()?;
+    u32::try_from(touches).ok().filter(|&touches| touches > 0)
+}
+
+fn sensor_in(place: &Value) -> Option<Sensor> {
     let number = |key: &str| place[key].as_f64().map(|value| value as f32);
     let (panel_width, panel_height) = (number("panel_width")?, number("panel_height")?);
-    (panel_width > 0.0 && panel_height > 0.0).then_some([
-        number("x")? / panel_width,
-        number("y")? / panel_height,
-        number("width")? / panel_width,
-        number("height")? / panel_height,
-    ])
+    (panel_width > 0.0 && panel_height > 0.0).then_some(Sensor {
+        left: number("x")? / panel_width,
+        up: (panel_height - number("y")?) / panel_width,
+        width: number("width")? / panel_width,
+        height: number("height")? / panel_width,
+    })
+}
+
+/// What a finger on the reader came to, while someone is asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scan {
+    Match,
+    /// Another finger than the ones enrolled.
+    NoMatch,
+    /// Not read well enough to tell.
+    Again,
+    /// The phone was locked: the lock screen needs the reader.
+    Locked,
+    /// The reader cannot be used.
+    Unavailable,
+}
+
+/// What fprintd's `VerifyStatus` means; as larksd's lock screen reads it,
+/// anything unknown is no match.
+fn scan_status(status: &str, done: bool) -> Scan {
+    match (status, done) {
+        ("verify-match", true) => Scan::Match,
+        ("verify-no-match", true) => Scan::NoMatch,
+        (
+            "verify-retry-scan"
+            | "verify-swipe-too-short"
+            | "verify-finger-not-centered"
+            | "verify-remove-and-retry"
+            | "verify-too-fast",
+            false,
+        ) => Scan::Again,
+        _ => Scan::Unavailable,
+    }
+}
+
+/// The reader, claimed: let go when this is dropped, however that comes.
+struct Claimed(Connection, OwnedObjectPath);
+
+impl Drop for Claimed {
+    fn drop(&mut self) {
+        let (bus, device) = (self.0.clone(), self.1.clone());
+        // fprintd answers only once its driver has cleaned up.
+        std::thread::spawn(move || {
+            futures_lite::future::block_on(async {
+                for method in ["VerifyStop", "Release"] {
+                    let _ = bus
+                        .call_method(Some(NAME), &device, Some(DEVICE), method, &())
+                        .await;
+                }
+            })
+        });
+    }
+}
+
+/// A scan that failed after listening this long was the finger's fault, as
+/// one lifted early; the reader works.
+const LISTENED: Duration = Duration::from_millis(500);
+/// This many failures at once in a row, and it does not.
+const DEAD: u32 = 3;
+
+/// Reads fingers until one matches or the reader cannot go on, telling
+/// `scans` of each. Dropping the future lets the reader go.
+pub async fn scan(scans: async_channel::Sender<Scan>) {
+    let last = match read_fingers(&scans).await {
+        Ok(last) => last,
+        Err(error) => {
+            log::warn!("the fingerprint reader cannot be used: {error}");
+            Scan::Unavailable
+        }
+    };
+    let _ = scans.send(last).await;
+}
+
+async fn read_fingers(scans: &async_channel::Sender<Scan>) -> zbus::Result<Scan> {
+    let bus = Connection::system().await?;
+    let path = device(&bus).await?;
+    let reader = zbus::Proxy::new(&bus, NAME, path.clone(), DEVICE).await?;
+    let locks = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.Properties")?
+        .member("PropertiesChanged")?
+        .path_namespace("/org/freedesktop/login1/session")?
+        .build();
+    let mut locks = zbus::MessageStream::for_match_rule(locks, &bus, None).await?;
+    // Before the first scan starts, to miss no answer.
+    let mut answers = reader.receive_signal("VerifyStatus").await?;
+    reader.call::<_, _, ()>("Claim", &("",)).await?;
+    let _claimed = Claimed(bus.clone(), path);
+    let mut failed = 0;
+    loop {
+        let started = Instant::now();
+        reader.call::<_, _, ()>("VerifyStart", &("any",)).await?;
+        loop {
+            enum Said {
+                Answer(Option<zbus::Message>),
+                Session(Option<zbus::Result<zbus::Message>>),
+            }
+            let said =
+                futures_lite::future::or(async { Said::Answer(answers.next().await) }, async {
+                    Said::Session(locks.next().await)
+                })
+                .await;
+            let answer = match said {
+                Said::Session(Some(Ok(change))) if locked(&change) => return Ok(Scan::Locked),
+                Said::Session(Some(_)) => continue,
+                Said::Answer(None) | Said::Session(None) => return Ok(Scan::Unavailable),
+                Said::Answer(Some(answer)) => answer,
+            };
+            let (status, done): (String, bool) = answer.body().deserialize()?;
+            match scan_status(&status, done) {
+                Scan::Match => return Ok(Scan::Match),
+                Scan::Again => {
+                    let _ = scans.send(Scan::Again).await;
+                    continue;
+                }
+                Scan::NoMatch => {
+                    failed = 0;
+                    let _ = scans.send(Scan::NoMatch).await;
+                }
+                _ if started.elapsed() >= LISTENED => {
+                    failed = 0;
+                    let _ = scans.send(Scan::Again).await;
+                }
+                _ => {
+                    failed += 1;
+                    if failed >= DEAD {
+                        return Ok(Scan::Unavailable);
+                    }
+                }
+            }
+            break;
+        }
+        reader.call::<_, _, ()>("VerifyStop", &()).await?;
+    }
+}
+
+/// Whether logind says with `change` that a session was locked.
+fn locked(change: &zbus::Message) -> bool {
+    type Changed = (String, HashMap<String, OwnedValue>, Vec<String>);
+    let Ok((_, values, _)) = change.body().deserialize::<Changed>() else {
+        return false;
+    };
+    values
+        .get("LockedHint")
+        .is_some_and(|hint| bool::try_from(hint).unwrap_or(false))
 }
 
 /// How adding a finger goes.
@@ -380,6 +562,33 @@ mod tests {
             Some(Event::Refused(_))
         ));
         assert_eq!(event(json!({"event": "expired"})), Some(Event::Ended));
+    }
+
+    #[test]
+    fn only_a_finished_match_matches() {
+        assert_eq!(scan_status("verify-match", true), Scan::Match);
+        assert_eq!(scan_status("verify-match", false), Scan::Unavailable);
+        assert_eq!(scan_status("verify-no-match", true), Scan::NoMatch);
+        assert_eq!(scan_status("verify-too-fast", false), Scan::Again);
+        assert_eq!(scan_status("verify-retry-scan", true), Scan::Unavailable);
+        assert_eq!(scan_status("verify-unknown-error", true), Scan::Unavailable);
+    }
+
+    #[test]
+    fn the_sensor_stays_put_in_a_window_under_the_status_bar() {
+        let place = json!({"x": 488, "y": 1904, "width": 240, "height": 240,
+            "panel_width": 1216, "panel_height": 2688});
+        let sensor = sensor_in(&place).unwrap();
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        assert!(near(
+            sensor.place((1216., 2688.)),
+            [488., 1904., 240., 240.]
+        ));
+        assert!(near(
+            sensor.place((1216., 2600.)),
+            [488., 1816., 240., 240.]
+        ));
+        assert!(near(sensor.place((608., 1344.)), [244., 952., 120., 120.]));
     }
 
     /// Lists the fingers on a phone: `cargo test -- --ignored --nocapture

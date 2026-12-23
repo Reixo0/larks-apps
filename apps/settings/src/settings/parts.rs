@@ -1,15 +1,13 @@
 //! Pieces every screen is built from: the placing of islands, presses and
 //! buttons, icon tiles, rows, section chips and the top group's contents.
 
-use larks_look::mobile::TOUCH;
-use larks_look::{Appearance, PRESSED_FILL, lerp_rgb, on};
-use larks_look_gpui::{
-    Icon, color, control_fill, control_radius, dp, icon, say, solid,
-};
 use gpui::{
     ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*,
     px,
 };
+use larks_look::mobile::TOUCH;
+use larks_look::{Appearance, PRESSED_FILL, lerp_rgb, on};
+use larks_look_gpui::{Icon, color, control_fill, control_radius, dp, icon, say, solid};
 
 use super::page::FAINT;
 use super::{Back, Layer, Motion, Settings};
@@ -80,8 +78,8 @@ impl Lead {
             "evolver" | "network" | "hotspot" | "bluetooth" | "monitor" | "themes"
             | "connected" => Hue::SKY,
             "apps" | "lockscreen" | "launcher" => Hue::BLUE,
-            "security" | "privacy" | "securityprivacy" | "accounts" | "location"
-            | "wellbeing" | "parental" => Hue::CYAN,
+            "security" | "privacy" | "securityprivacy" | "accounts" | "location" | "wellbeing"
+            | "parental" => Hue::CYAN,
             "battery" | "android" => Hue::GREEN,
             "storage" | "misc" => Hue::YELLOW,
             "display" | "style" | "powermenu" | "lights" | "alerts" => Hue::ORANGE,
@@ -216,11 +214,7 @@ impl Settings {
             .justify_center()
             .rounded_full()
             .bg(solid(self.look.palette.control))
-            .child(icon(
-                glyph,
-                dp(ICON),
-                solid(self.look.palette.foreground),
-            ));
+            .child(icon(glyph, dp(ICON), solid(self.look.palette.foreground)));
         let button = div()
             .id(id)
             .flex_none()
@@ -458,7 +452,10 @@ impl Settings {
                 Lead::Plain => Some(self.plain_icon(glyph)),
                 Lead::Nothing => None,
             })
-            .child(self.text_column(title, Some(detail.into()).filter(|said: &SharedString| !said.is_empty())));
+            .child(self.text_column(
+                title,
+                Some(detail.into()).filter(|said: &SharedString| !said.is_empty()),
+            ));
         self.card(row, ends)
     }
 
@@ -609,34 +606,54 @@ impl Settings {
 
     /// What a page's main switch does, in words over it.
     pub(super) fn intro(&self, said: impl Into<SharedString>) -> Div {
-        div()
-            .px(dp(8.))
-            .pt(dp(8.))
-            .pb(dp(18.))
-            .child(say(said))
+        div().px(dp(8.)).pt(dp(8.)).pb(dp(18.)).child(say(said))
     }
 
     /// A card in two: `text` opens a page, and the switch past the line turns
     /// it on or off without opening it (PrimarySwitchPreference).
-    #[expect(clippy::too_many_arguments)]
     ///
     /// A row of `one_line` is lower, as Android's.
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn switch_link(
         &self,
         key: &'static str,
         text: Div,
         one_line: bool,
         on: bool,
-        (first, last): (bool, bool),
+        ends: (bool, bool),
         live: bool,
         cx: &mut Context<Self>,
         open: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         flip: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> Stateful<Div> {
+        let switch = self.toggle(on);
+        self.split_row(key, text, one_line, switch, ends, live, cx, open, flip)
+    }
+
+    /// A card in two: `text` does the one thing, and `end`, past the line,
+    /// the other.
+    #[expect(clippy::too_many_arguments)]
+    pub(super) fn split_row(
+        &self,
+        key: impl Into<SharedString>,
+        text: Div,
+        one_line: bool,
+        end: impl IntoElement,
+        (first, last): (bool, bool),
+        live: bool,
+        cx: &mut Context<Self>,
+        open: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        let key = key.into();
         // Each half takes the card's corners for its press.
         let corner = |end: bool| {
             let round = px(self.look.group_radius());
-            if end { round } else { dp(CARD_CORNER).min(round) }
+            if end {
+                round
+            } else {
+                dp(CARD_CORNER).min(round)
+            }
         };
         let (height, foot) = if one_line {
             (LINK_HEIGHT, 0.0)
@@ -644,7 +661,7 @@ impl Settings {
             (ROW_HEIGHT, ROW_FOOT)
         };
         let link = div()
-            .id((key, 1usize))
+            .id((key.clone(), 1usize))
             .flex_1()
             .min_w_0()
             .min_h(dp(height))
@@ -657,8 +674,8 @@ impl Settings {
             .rounded_bl(corner(last))
             .child(text.flex_1().min_w_0())
             .child(self.chevron());
-        let switch = div()
-            .id((key, 2usize))
+        let end = div()
+            .id((key.clone(), 2usize))
             .flex_none()
             .h_full()
             .min_h(dp(height))
@@ -675,13 +692,13 @@ impl Settings {
                     .h(dp(40.))
                     .bg(solid(self.look.palette.separator)),
             )
-            .child(self.toggle(on));
+            .child(end);
         let row = div()
             .id(key)
             .flex()
             .items_center()
             .child(self.live(link, live, cx, open))
-            .child(self.live(switch, live, cx, flip));
+            .child(self.live(end, live, cx, act));
         self.card(row, (first, last))
     }
 

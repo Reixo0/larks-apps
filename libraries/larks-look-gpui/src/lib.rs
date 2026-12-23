@@ -7,7 +7,10 @@ mod icons;
 pub mod input;
 
 use larks_look::{CONTROL_FILL, INSET, Look, floating, mobile, nested_radius};
-use gpui::{BoxShadow, Div, Hsla, Pixels, Styled, div, point, prelude::*, px, relative, rgba};
+use gpui::{
+    App, BoxShadow, Div, HitboxBehavior, Hsla, LongPressEvent, MouseButton, Pixels, Stateful, Styled,
+    TouchPhase, Window, canvas, div, point, prelude::*, px, relative, rgba,
+};
 
 pub use icons::{Assets, Icon, icon};
 
@@ -19,6 +22,43 @@ pub fn say(text: impl Into<gpui::SharedString>) -> gpui::SharedString {
         Some(translated) => translated.into(),
         None => text,
     }
+}
+
+/// Runs `action` on a long press of `element`, or on a right click with a
+/// mouse. GPUI recognizes the press itself, and a pressed finger then ends in
+/// no click: timing a click never sees one.
+pub fn on_long_press(
+    element: Stateful<Div>,
+    action: impl Fn(&mut Window, &mut App) + Clone + 'static,
+) -> Stateful<Div> {
+    let clicked = action.clone();
+    element
+        .relative()
+        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            cx.stop_propagation();
+            clicked(window, cx)
+        })
+        .child(
+            canvas(
+                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                move |_, hitbox, window, _| {
+                    window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                        if phase.bubble()
+                            && event.phase == TouchPhase::Started
+                            && hitbox.is_hovered(window)
+                        {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            action(window, cx);
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
 }
 
 /// `value` dp in logical pixels.

@@ -12,6 +12,8 @@ mod chips;
 mod colors;
 mod devices;
 mod dialogs;
+mod dns;
+mod dragging;
 mod fingers;
 mod forms;
 mod gaming;
@@ -19,12 +21,11 @@ mod highlight;
 mod history;
 mod home;
 mod hotspot;
-mod dns;
-mod dragging;
 mod languages;
 mod launcher;
 mod lights;
 mod monitor;
+mod network;
 mod networks;
 mod page;
 mod panel;
@@ -35,11 +36,15 @@ mod privacy;
 mod scrollbar;
 mod slider;
 mod sounds;
+mod style;
 mod system;
 mod texts;
-mod style;
 mod theme_colors;
 pub use theme_colors::{STYLE_NAMES, STYLES};
+mod digits;
+mod pin_page;
+mod verify;
+mod verify_mark;
 mod vpn;
 mod wallpapers;
 
@@ -49,15 +54,15 @@ use std::time::{Duration, Instant};
 
 use futures_lite::FutureExt;
 
-use larks_look::mobile::{ScrollAway, bottom_inset, content_bottom};
-use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
-use larks_look_gpui::input::{Submitted, TextInput};
-use larks_look_gpui::{backing, chip, dp, say, solid};
 use gpui::{
     AnyElement, App, AsyncApp, Context, Div, Entity, FocusHandle, Focusable, Font, KeyboardInset,
     ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, actions, div, prelude::*,
     px,
 };
+use larks_look::mobile::{ScrollAway, bottom_inset, content_bottom};
+use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, motion, stagger};
+use larks_look_gpui::input::{Submitted, TextInput};
+use larks_look_gpui::{backing, chip, dp, say, solid};
 
 use crate::about;
 use crate::apps;
@@ -65,8 +70,8 @@ use crate::battery;
 use crate::bluetooth;
 use crate::catalog::{self, Content, Item, Page};
 use crate::clock;
-use crate::larks;
 use crate::fingerprint;
+use crate::larks;
 use crate::mobile;
 use crate::recents;
 use crate::sizes;
@@ -96,6 +101,14 @@ enum Screen {
     Network {
         id: SharedString,
         from_saved: bool,
+    },
+    /// A saved network's Privacy page, by its `Saved::id`.
+    NetworkPrivacy {
+        id: SharedString,
+    },
+    /// The code that shares a saved network, by its `Saved::id`.
+    ShareNetwork {
+        id: SharedString,
     },
     /// One paired Bluetooth device, by its BlueZ object.
     Device {
@@ -176,7 +189,9 @@ impl PartialEq for Screen {
             }
             (Screen::Sounds(a), Screen::Sounds(b)) => a == b,
             (Screen::Page(a), Screen::Page(b)) => std::ptr::eq(*a, *b),
-            (Screen::Network { id: a, .. }, Screen::Network { id: b, .. }) => a == b,
+            (Screen::Network { id: a, .. }, Screen::Network { id: b, .. })
+            | (Screen::NetworkPrivacy { id: a }, Screen::NetworkPrivacy { id: b })
+            | (Screen::ShareNetwork { id: a }, Screen::ShareNetwork { id: b }) => a == b,
             (Screen::Device { path: a }, Screen::Device { path: b }) => a == b,
             (Screen::AndroidApp { package: a }, Screen::AndroidApp { package: b }) => a == b,
             _ => false,
@@ -192,6 +207,8 @@ impl Screen {
             Screen::Page(page) => page.id,
             Screen::SavedNetworks => "saved-networks",
             Screen::Network { .. } => "network",
+            Screen::NetworkPrivacy { .. } => "network-privacy",
+            Screen::ShareNetwork { .. } => "share-network",
             Screen::Device { .. } => "device",
             Screen::Wallpapers => "wallpapers",
             Screen::Colors => "colors",
@@ -465,22 +482,22 @@ enum Dialog {
         value: SharedString,
         back: SharedString,
     },
-    /// The account password and a new lock PIN, twice: the first PIN, or
-    /// one forgotten. `fingers` when the fingerprints asked for it, which
-    /// open once it is set. `error` says why it is asked again.
-    LockPin {
+    /// The lock PIN, or a new one, on pages of its own: `pin_page_layer`.
+    PinPage(pin_page::PinPage),
+    /// The lock PIN or a fingerprint, before what is behind it opens: a
+    /// sheet of its own, `verify_sheet`.
+    Verify,
+    /// A saved network's password and address; `error` says what is wrong
+    /// with what was typed.
+    Modify {
+        id: SharedString,
+        by_hand: bool,
         error: Option<&'static str>,
-        fingers: bool,
     },
-    /// The current lock PIN and a new one, twice.
-    ChangePin { error: Option<&'static str> },
-    /// The lock PIN, before the fingerprints open.
-    CheckPin { error: Option<&'static str> },
     /// The account password, to remove the lock PIN.
     ClearPin { error: Option<&'static str> },
-    /// A name for a fingerprint to add, or for `finger`, which can also be
-    /// removed here.
-    Finger { finger: Option<String> },
+    /// A name for the fingerprint `finger`, which can also be removed here.
+    Finger { finger: String },
     /// The date, or the time of day, to set the clock to; `error` says why
     /// it is asked again.
     Clock {
@@ -507,7 +524,17 @@ enum Dialog {
     HotspotPassword,
     /// The hostname of a Private DNS provider.
     /// The Private DNS modes; the last one has a field under it.
-    Dns { options: Vec<SharedString>, picked: usize },
+    Dns {
+        options: Vec<SharedString>,
+        picked: usize,
+    },
+}
+
+/// What the lock PIN opens.
+#[derive(Clone)]
+enum Behind {
+    /// The code that shares a saved network, by its `Saved::id`.
+    Share(SharedString),
 }
 
 /// Wi-Fi as Settings knows it.
@@ -521,6 +548,8 @@ struct Wifi {
     joining: Option<Vec<u8>>,
     /// Why joining a network failed last, by SSID, until it is tried again.
     failed: HashMap<Vec<u8>, &'static str>,
+    /// The link's speeds, read while a network's page is shown.
+    speeds: wifi::Speeds,
 }
 
 /// Larks as Settings knows it: its settings document and the panel.
@@ -553,6 +582,8 @@ struct Lock {
     pin_length: Option<u32>,
     /// A change is on its way to the helper.
     busy: bool,
+    /// Takes back what the PIN's page said.
+    later: Option<Task<()>>,
 }
 
 /// The fingers as Settings knows them.
@@ -566,6 +597,8 @@ struct Fingers {
     names: HashMap<String, String>,
     /// The finger being added, while it is.
     adding: Option<Adding>,
+    /// Which finger is on the reader is being checked.
+    check: Option<fingers::Check>,
     /// A finger being removed.
     removing: Option<String>,
     /// Larks's fingerprint session, which adds and removes them, and the
@@ -574,16 +607,31 @@ struct Fingers {
     session: Option<(fingerprint::Session, Task<()>)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AddStage {
+    /// How it goes, before a first finger.
+    Guide,
+    Touching,
+    /// The last touch is in: the ring closes.
+    Filled,
+    Added,
+}
+
 /// A finger being added and how far it is.
 struct Adding {
     /// fprintd's slot, and the name it gets once added.
     finger: &'static str,
     name: String,
     progress: fingerprint::Progress,
+    stage: AddStage,
+    /// The part of the ring that was full, and how it goes on from there.
+    moved: (f32, Tween),
     /// What the last touch was told, until the next one counts.
     again: Option<&'static str>,
     /// Where the sensor is, as `fingerprint::sensor` says.
-    sensor: Option<[f32; 4]>,
+    sensor: Option<fingerprint::Sensor>,
+    /// The touches the reader takes, where the phone says so.
+    touches: Option<u32>,
 }
 
 /// The wallpapers as Settings knows them.
@@ -710,6 +758,16 @@ pub struct Settings {
     /// What has the focus, for the line under a dialog's field.
     focused: Option<FocusHandle>,
     dns_scroll: gpui::ScrollHandle,
+    /// The network dialog's fields for an address set by hand, and their
+    /// list.
+    ip_fields: [Entity<TextInput>; 5],
+    form_scroll: gpui::ScrollHandle,
+    /// The network on the Share page.
+    shared: Option<network::Shared>,
+    /// Who is asked for, while the PIN or a fingerprint is.
+    verify: Option<verify::Verify>,
+    /// Fingerprints refused in a row, and until when none is taken.
+    refused: (u32, Option<Instant>),
     /// The password dialog's field, and whether it shows what is typed.
     password: Entity<TextInput>,
     revealed: bool,
@@ -722,6 +780,7 @@ pub struct Settings {
     current_pin: Entity<TextInput>,
     new_pin: Entity<TextInput>,
     pin_again: Entity<TextInput>,
+    account_password: Entity<TextInput>,
     /// The pairing dialog's field, for a PIN or passkey to type.
     code_field: Entity<TextInput>,
     /// The phone's Bluetooth name, while renaming.
@@ -836,6 +895,8 @@ impl Settings {
             input
         });
         let hidden_name = cx.new(|cx| TextInput::new("Network name", &look, 1, cx));
+        let ip_fields =
+            network::IP_FIELDS.map(|(_, hint)| cx.new(|cx| TextInput::new(hint, &look, 1, cx)));
         let code_field = cx.new(|cx| TextInput::new("Code", &look, 1, cx));
         let name_field = cx.new(|cx| TextInput::new("Phone name", &look, 1, cx));
         let finger_field = cx.new(|cx| TextInput::new("Fingerprint name", &look, 1, cx));
@@ -844,17 +905,28 @@ impl Settings {
         let hex_field = cx.new(|cx| TextInput::new("#ff000000", &look, 1, cx));
         let wallhaven_field = cx.new(|cx| TextInput::new("Search Wallhaven", &look, 1, cx));
         let language_search = cx.new(|cx| TextInput::new("Search language", &look, 1, cx));
-        let secret = |hint: &str, cx: &mut Context<Self>| {
+        let pin = cx.new(|cx| {
+            let mut input = TextInput::new("PIN", &look, 1, cx);
+            input.set_secret(true, cx);
+            input
+        });
+        // Those of the PIN's pages, in the middle of their line.
+        let secret = |digits: bool, cx: &mut Context<Self>| {
             cx.new(|cx| {
-                let mut input = TextInput::new(hint, &look, 1, cx);
+                let mut input = TextInput::new("", &look, 1, cx);
                 input.set_secret(true, cx);
+                input.set_centered();
+                input.set_size(dp(24.), dp(32.), cx);
+                if digits {
+                    input.set_digits();
+                }
                 input
             })
         };
-        let pin = secret("PIN", cx);
-        let current_pin = secret("Current PIN", cx);
-        let new_pin = secret("New PIN", cx);
-        let pin_again = secret("New PIN again", cx);
+        let current_pin = secret(true, cx);
+        let new_pin = secret(true, cx);
+        let pin_again = secret(true, cx);
+        let account_password = secret(false, cx);
         let mut subscriptions = vec![
             cx.observe(&search, |_, _, cx| cx.notify()),
             cx.observe(&password, |_, _, cx| cx.notify()),
@@ -864,6 +936,12 @@ impl Settings {
             cx.observe(&current_pin, |_, _, cx| cx.notify()),
             cx.observe(&new_pin, |_, _, cx| cx.notify()),
             cx.observe(&pin_again, |_, _, cx| cx.notify()),
+            cx.observe(&account_password, |_, _, cx| cx.notify()),
+            cx.subscribe_in(
+                &account_password,
+                window,
+                |this, _, _: &Submitted, window, cx| this.submit_dialog(window, cx),
+            ),
             cx.observe(&code_field, |_, _, cx| cx.notify()),
             cx.observe(&name_field, |_, _, cx| cx.notify()),
             cx.observe(&finger_field, |_, _, cx| cx.notify()),
@@ -921,6 +999,37 @@ impl Settings {
                 |this, _, _: &Submitted, window, cx| this.submit_dialog(window, cx),
             ),
         ];
+        for field in &ip_fields {
+            subscriptions.push(cx.observe(field, |_, _, cx| cx.notify()));
+            subscriptions.push(cx.subscribe_in(
+                field,
+                window,
+                |this, _, _: &Submitted, window, cx| this.submit_dialog(window, cx),
+            ));
+        }
+        // Whoever comes back to the app is asked anew.
+        subscriptions.push(
+            cx.observe_window_visibility(window, |this, seen, window, cx| {
+                if !seen.is_visible()
+                    && matches!(this.dialog, Some((Dialog::Verify | Dialog::PinPage(_), _)))
+                {
+                    this.dismiss(window, cx);
+                }
+                // Nor does the reader wait for a finger behind another app.
+                if !seen.is_visible()
+                    && this
+                        .fingers
+                        .adding
+                        .as_ref()
+                        .is_some_and(|adding| adding.stage == AddStage::Touching)
+                {
+                    this.leave_adding(cx);
+                }
+                if !seen.is_visible() {
+                    this.stop_check(cx);
+                }
+            }),
+        );
         // Larks stops lifting the window for the keyboard and reports it
         // instead; elsewhere the window stays as it is.
         if window.handle_keyboard_inset() {
@@ -928,7 +1037,10 @@ impl Settings {
                 this.keyboard_moved(window.keyboard_inset(), window, cx)
             }));
         }
-        let screen = page.as_deref().and_then(start_screen).unwrap_or(Screen::Home);
+        let screen = page
+            .as_deref()
+            .and_then(start_screen)
+            .unwrap_or(Screen::Home);
         let font = gpui::font(look.font_family(&cx.text_system().all_font_names()));
         let arrival = Arrival {
             clock: look.tween(0),
@@ -956,6 +1068,11 @@ impl Settings {
             dialog: None,
             closing: None,
             focused: None,
+            ip_fields,
+            form_scroll: gpui::ScrollHandle::new(),
+            shared: None,
+            verify: None,
+            refused: (0, None),
             dns_scroll: gpui::ScrollHandle::new(),
             password,
             revealed: false,
@@ -964,6 +1081,7 @@ impl Settings {
             current_pin,
             new_pin,
             pin_again,
+            account_password,
             code_field,
             name_field,
             finger_field,
@@ -1090,7 +1208,10 @@ impl Settings {
             &self.text_field,
             &self.wallhaven_field,
             &self.language_search,
-        ] {
+        ]
+        .into_iter()
+        .chain(&self.ip_fields)
+        {
             input.update(cx, |input, cx| input.restyle(&look, cx));
         }
         self.look = look;
@@ -1252,6 +1373,7 @@ impl Settings {
         } else {
             self.stop_vpn_qr(window);
         }
+        self.follow_shared(cx);
         self.follow_screen(cx);
         // A page closes the on-screen keyboard; search keeps its text.
         window.focus(&self.focus_handle, cx);
@@ -1348,9 +1470,7 @@ impl Settings {
                 self.read_files(None, cx)
             }
             Screen::Sounds(kind) => self.read_sounds(kind, cx),
-            Screen::Page(page)
-                if page.id == "tethering" || page.id.starts_with("hotspot") =>
-            {
+            Screen::Page(page) if page.id == "tethering" || page.id.starts_with("hotspot") => {
                 self.refresh_hotspot(cx)
             }
             Screen::Page(page) if matches!(page.content, Content::Vpn) => self.refresh_vpn(cx),
@@ -1361,6 +1481,7 @@ impl Settings {
             self.read_fingers(cx);
         } else {
             self.fingers.adding = None;
+            self.fingers.check = None;
             self.fingers.removing = None;
             self.fingers.session = None;
         }
@@ -1411,6 +1532,14 @@ impl Settings {
                 });
                 let wait = match asked {
                     Ok(Some((link, device))) => {
+                        let interface = device.interface.clone();
+                        let speeds = cx
+                            .background_spawn(async move { wifi::Speeds::read(&interface) })
+                            .await;
+                        let _ = this.update(cx, |view, cx| {
+                            view.wifi.speeds = speeds;
+                            cx.notify();
+                        });
                         link.scan(&device).await;
                         wifi::RESCAN
                     }
@@ -1468,6 +1597,10 @@ impl Settings {
                 from_saved: true, ..
             } => Screen::SavedNetworks,
             Screen::Network { .. } | Screen::SavedNetworks => wifi,
+            Screen::NetworkPrivacy { id } | Screen::ShareNetwork { id } => Screen::Network {
+                id: id.clone(),
+                from_saved: false,
+            },
             Screen::Device { .. } => catalog::page("bluetooth").map_or(Screen::Home, Screen::Page),
             Screen::Wallpapers | Screen::Colors => {
                 catalog::page("style").map_or(Screen::Home, Screen::Page)
@@ -1510,6 +1643,10 @@ impl Settings {
     fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialog.is_some() {
             self.dismiss(window, cx);
+        } else if self.fingers.check.is_some() {
+            self.stop_check(cx);
+        } else if self.fingers.adding.is_some() {
+            self.leave_adding(cx);
         } else if self.screen == Screen::Home && self.searching {
             self.end_search(window, cx);
         } else if self.stop_editing_languages(cx) {
@@ -1567,6 +1704,9 @@ impl Settings {
             Some((_, shown)) => *shown,
             None => self.look.tween(0),
         };
+        if !matches!(dialog, Dialog::Verify) {
+            self.stop_verify();
+        }
         self.dialog = Some((dialog, shown));
         cx.notify();
     }
@@ -1594,6 +1734,7 @@ impl Settings {
         let Some((dialog, _)) = self.dialog.take() else {
             return false;
         };
+        self.stop_verify();
         self.closing = Some((dialog, self.look.tween(0)));
         true
     }
@@ -1637,20 +1778,37 @@ impl Settings {
         let tweens = [
             self.dialog
                 .as_ref()
-                .map(|(_, shown)| shown.segment(0, dialogs::FADE)),
+                .map(|(dialog, shown)| shown.segment(0, dialogs::fade(dialog, true))),
             self.closing
                 .as_ref()
-                .map(|(_, left)| left.segment(0, dialogs::FADE)),
+                .map(|(dialog, left)| left.segment(0, dialogs::fade(dialog, false))),
             self.notice.as_ref().map(|(_, fade, _)| *fade),
             Some(self.keyboard.motion),
         ];
         self.arrival.running(now)
+            || self
+                .verify
+                .as_ref()
+                .is_some_and(|verify| verify.animating(now))
+            || self
+                .fingers
+                .adding
+                .as_ref()
+                .is_some_and(|adding| adding.moved.1.running(now))
+            || self
+                .fingers
+                .check
+                .as_ref()
+                .is_some_and(|check| check.animating(now))
             || self.style_animating(now)
             || self.scrollbar.showing(now)
             || self.lights.animating(now)
             || self.slider.animating(now)
             || self.gaming.animating(now)
-            || self.highlight.as_ref().is_some_and(|each| each.animating(now))
+            || self
+                .highlight
+                .as_ref()
+                .is_some_and(|each| each.animating(now))
             || tweens.iter().flatten().any(|tween| tween.running(now))
     }
 
@@ -1693,7 +1851,10 @@ impl Settings {
                     if page.id == "connected"
                         && let Some(name) = self.phone_name()
                     {
-                        let said = larks_look::words::fill("Visible as '{name}' to other devices", &[("name", &name)]);
+                        let said = larks_look::words::fill(
+                            "Visible as '{name}' to other devices",
+                            &[("name", &name)],
+                        );
                         parts.push(self.footer(said));
                     }
                     self.formed(page.id, parts, width, layer, cx)
@@ -1727,6 +1888,8 @@ impl Settings {
             },
             Screen::SavedNetworks => self.saved_networks(layer, cx),
             Screen::Network { id, .. } => self.network(id, layer, cx),
+            Screen::NetworkPrivacy { id } => self.network_privacy(id, layer, cx),
+            Screen::ShareNetwork { .. } => self.share_screen(),
             Screen::Device { path } => self.device_screen(path, layer, cx),
             Screen::Wallpapers | Screen::MonitorWallpapers => {
                 self.wallpapers_screen(width, layer, cx)
@@ -1910,12 +2073,9 @@ impl Settings {
             Screen::LightEffects => "Light effect settings".into(),
             Screen::VirtualDualSense => "Virtual DualSense".into(),
             Screen::ButtonRemapper => "Button remapper".into(),
-            Screen::Network { id, .. } => self
-                .wifi
-                .state
-                .saved(id)
-                .map(|saved| saved.name.clone().into())
-                .unwrap_or_default(),
+            Screen::Network { .. } => "Network details".into(),
+            Screen::NetworkPrivacy { .. } => "Privacy".into(),
+            Screen::ShareNetwork { .. } => "Share Wi‑Fi".into(),
             Screen::Device { path } => self
                 .bluetooth
                 .state
@@ -1932,7 +2092,7 @@ impl Settings {
                 "Default notification sound".into()
             }
             Screen::VpnQr => "Scan QR code".into(),
-            Screen::Fingers => "Fingerprint".into(),
+            Screen::Fingers => "Fingerprint Unlock".into(),
             Screen::Zones => "Time zone".into(),
             Screen::KeyboardLanguage { id } | Screen::AddLanguage { id } => {
                 self.language_name(id).into()
@@ -1944,9 +2104,14 @@ impl Settings {
                 .map(|app| app.name.clone().into())
                 .unwrap_or_default(),
         };
-        let action = screen
-            .is_page("keyboard.languages")
-            .then(|| self.languages_top_action(layer, cx));
+        let action = match screen {
+            Screen::Network { id, .. } => self
+                .network_top_action(id, layer, cx)
+                .map(IntoElement::into_any_element),
+            screen => screen
+                .is_page("keyboard.languages")
+                .then(|| self.languages_top_action(layer, cx).into_any_element()),
+        };
         self.top_row()
             .child(self.back_button(layer, cx))
             .child(self.title(title))
@@ -1966,7 +2131,10 @@ impl Render for Settings {
         self.follow_scroll();
         self.follow_scrollbar(now);
         self.focused = window.focused(cx);
-        if self.closing.as_ref().is_some_and(|(_, left)| !left.segment(0, dialogs::FADE).running(now)) {
+        self.keep_verify_upright(viewport);
+        if self.closing.as_ref().is_some_and(|(dialog, left)| {
+            !left.segment(0, dialogs::fade(dialog, false)).running(now)
+        }) {
             self.closing = None;
         }
         if self.animating(now) {
@@ -1992,6 +2160,7 @@ impl Render for Settings {
             .key_context("Settings")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::back))
+            .on_key_down(cx.listener(Self::verify_key))
             .bg(backing(&self.look))
             .font(self.font.clone())
             .line_height(gpui::relative(parts::LINE))
@@ -2001,7 +2170,10 @@ impl Render for Settings {
             .child(self.top_group(width, now, cx))
             .children(self.dialog_layers(now, cx))
             .children(self.brightness_popup(now, cx))
-            .children(self.sensor_ring(window.viewport_size()))
+            .children(self.verify_sheet(window.viewport_size(), now, cx))
+            .children(self.adding_page(window.viewport_size(), now, cx))
+            .children(self.check_layer(window.viewport_size(), now, cx))
+            .children(self.pin_page_layer(window.viewport_size(), now, cx))
             .children(self.gaming_toast());
         if let Some(look) = kept_look {
             self.look = look;

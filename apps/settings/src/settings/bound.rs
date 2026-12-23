@@ -11,10 +11,11 @@ use gpui::{AppContext, Context, Focusable, SharedString, Window};
 use serde_json::{Value, json};
 
 use super::launcher::HomeShot;
+use super::pin_page::{PinGoal, PinSaid, PinStep};
 use super::{Dialog, Screen, Settings};
 use crate::catalog::{self, Item, Kind, LOCK_DELAYS, Source};
-use crate::larks::{self, Refusal};
 use crate::fingerprint::{self, Opened};
+use crate::larks::{self, Refusal};
 use crate::lock::{self, Outcome};
 use crate::wallpaper;
 
@@ -165,7 +166,9 @@ impl Settings {
                     .kept("appearance.paletteContrast")
                     .and_then(Value::as_f64)
                     .unwrap_or(0.0);
-                catalog::CONTRAST_LEVELS.iter().position(|&each| each == level)
+                catalog::CONTRAST_LEVELS
+                    .iter()
+                    .position(|&each| each == level)
             }
             "security.lock" => self
                 .lock
@@ -442,9 +445,11 @@ impl Settings {
             }
             Source::Own => match item.key {
                 "security.lock" if option == 0 && self.lock.pin_length.unwrap_or(0) > 0 => {
-                    self.ask_change_pin(None, window, cx)
+                    self.ask_pin_page(PinGoal::Change, window, cx)
                 }
-                "security.lock" if option == 0 => self.ask_lock_pin(None, false, window, cx),
+                "security.lock" if option == 0 => {
+                    self.ask_pin_page(PinGoal::Set { fingers: false }, window, cx)
+                }
                 "security.lock" if self.lock.pin_length.unwrap_or(0) > 0 => {
                     self.ask_clear_pin(None, window, cx)
                 }
@@ -453,11 +458,7 @@ impl Settings {
                     self.change(
                         item.title,
                         move |document| {
-                            larks::put(
-                                document,
-                                "power.idleLockEnabled",
-                                json!(seconds.is_some()),
-                            );
+                            larks::put(document, "power.idleLockEnabled", json!(seconds.is_some()));
                             if let Some(seconds) = seconds {
                                 larks::put(
                                     document,
@@ -539,14 +540,14 @@ impl Settings {
                     self.open_aside(Screen::Page(page), window, cx)
                 }
             }
-            Kind::Opens if item.key == "style.accent" => {
-                self.open(Screen::Colors, window, cx)
-            }
+            Kind::Opens if item.key == "style.accent" => self.open(Screen::Colors, window, cx),
             Kind::Opens if item.key == "monitor.wallpaper" => {
                 self.open(Screen::MonitorWallpapers, window, cx)
             }
             Kind::Opens if item.key == "security.fingerprint" => self.open_fingers(window, cx),
-            Kind::Opens if item.key == "security.pin" => self.ask_change_pin(None, window, cx),
+            Kind::Opens if item.key == "security.pin" => {
+                self.ask_pin_page(PinGoal::Change, window, cx)
+            }
             Kind::Opens if item.key == "statusbar.customcarrier" => self.ask_text(item, window, cx),
             Kind::Opens if item.key == "statusbar.logo.image" => {
                 self.open(Screen::LogoFiles, window, cx)
@@ -616,40 +617,10 @@ impl Settings {
     /// Larks's fingerprint session; the password only sets a first PIN.
     pub(super) fn open_fingers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.lock.pin_length {
-            Some(0) => self.ask_lock_pin(None, true, window, cx),
-            Some(_) => self.ask_pin_dialog(Dialog::CheckPin { error: None }, window, cx),
+            Some(0) => self.ask_pin_page(PinGoal::Set { fingers: true }, window, cx),
+            Some(_) => self.ask_pin_page(PinGoal::Fingers, window, cx),
             None => self.note("The screen lock does not answer", cx),
         }
-    }
-
-    /// Asks for the account password and a new PIN, twice; `fingers` when
-    /// the fingerprints open after it. Says `error` when asked again.
-    pub(super) fn ask_lock_pin(
-        &mut self,
-        error: Option<&'static str>,
-        fingers: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.clear_secrets(cx);
-        self.show(Dialog::LockPin { error, fingers }, cx);
-        window.focus(&self.password.focus_handle(cx), cx);
-    }
-
-    pub(super) fn ask_change_pin(
-        &mut self,
-        error: Option<&'static str>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.ask_pin_dialog(Dialog::ChangePin { error }, window, cx);
-    }
-
-    /// Shows `dialog`, which starts with the current PIN.
-    fn ask_pin_dialog(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) {
-        self.clear_secrets(cx);
-        self.show(dialog, cx);
-        window.focus(&self.current_pin.focus_handle(cx), cx);
     }
 
     fn ask_clear_pin(
@@ -690,34 +661,14 @@ impl Settings {
         .detach();
     }
 
-    /// Opens Larks's fingerprint session with `pin`, then the fingerprints.
-    pub(super) fn open_session(
+    /// Goes on to the fingerprints with the session the PIN opened, or says
+    /// why there is none.
+    pub(super) fn session_opened(
         &mut self,
-        pin: String,
+        opened: Opened,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.lock.busy {
-            return;
-        }
-        self.lock.busy = true;
-        cx.notify();
-        cx.spawn_in(window, async move |this, cx| {
-            let opened = cx
-                .background_spawn(async move { fingerprint::Session::open(&pin) })
-                .await;
-            let _ = this.update_in(cx, |view, window, cx| {
-                view.lock.busy = false;
-                view.session_opened(opened, window, cx);
-            });
-        })
-        .detach();
-    }
-
-    fn session_opened(&mut self, opened: Opened, window: &mut Window, cx: &mut Context<Self>) {
-        let again = |view: &mut Self, error, window: &mut Window, cx: &mut Context<Self>| {
-            view.ask_pin_dialog(Dialog::CheckPin { error: Some(error) }, window, cx)
-        };
         match opened {
             Opened::Open(session, enrolled) => {
                 self.dismiss(window, cx);
@@ -726,20 +677,12 @@ impl Settings {
                     self.open(Screen::Fingers, window, cx);
                 }
             }
-            Opened::WrongPin => again(self, "Wrong PIN", window, cx),
-            Opened::Wait(seconds) => {
-                self.dismiss(window, cx);
-                self.note(
-                    fill(
-                        "Too many tries. Wait {count} s",
-                        &[("count", &seconds.to_string())],
-                    ),
-                    cx,
-                );
-            }
+            Opened::WrongPin => self.pin_refused(None, window, cx),
+            Opened::Wait(seconds) => self.pin_refused(Some(seconds), window, cx),
             Opened::NoPin => {
                 self.lock.pin_length = Some(0);
-                self.ask_lock_pin(None, true, window, cx);
+                self.dismiss(window, cx);
+                self.ask_pin_page(PinGoal::Set { fingers: true }, window, cx);
             }
             Opened::Failed => {
                 self.dismiss(window, cx);
@@ -799,8 +742,14 @@ impl Settings {
             }
         };
         match after {
-            After::Set { fingers, .. } => self.ask_lock_pin(Some(wrong), fingers, window, cx),
-            After::Change { .. } => self.ask_change_pin(Some(wrong), window, cx),
+            After::Set { .. } | After::Change { .. } => {
+                let step = match outcome {
+                    Outcome::WrongPassword => PinStep::Password,
+                    Outcome::WrongPin => PinStep::Current,
+                    _ => PinStep::New,
+                };
+                self.ask_step_again(step, PinSaid::Wrong(wrong), window, cx)
+            }
             After::Clear => self.ask_clear_pin(Some(wrong), window, cx),
         }
     }

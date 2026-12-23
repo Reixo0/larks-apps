@@ -62,6 +62,41 @@ pub fn change_pin(current: &str, pin: &str) -> Outcome {
     outcome(run(&["change", current, pin]))
 }
 
+/// Whether a PIN is the lock's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checked {
+    Right,
+    Wrong,
+    /// Too many wrong ones: none is taken for these seconds.
+    Wait(u32),
+    /// The helper did not run, or said nothing it should.
+    Failed,
+}
+
+/// Checks `pin`, with the lock's own limit on wrong tries.
+pub fn check_pin(pin: &str) -> Checked {
+    // Never the PIN, and not worth one of the tries.
+    if !may_be_pin(pin) {
+        return Checked::Wrong;
+    }
+    checked(run(&["check", pin]))
+}
+
+fn checked(answer: Option<serde_json::Value>) -> Checked {
+    let Some(answer) = answer else {
+        return Checked::Failed;
+    };
+    match answer["event"].as_str() {
+        Some("confirmed") => Checked::Right,
+        Some("wrong-pin") => Checked::Wrong,
+        Some("rate-limited") => {
+            let wait = answer["retry_ms"].as_u64().unwrap_or(0);
+            Checked::Wait(wait.div_ceil(1000).max(1) as u32)
+        }
+        _ => Checked::Failed,
+    }
+}
+
 /// Removes the PIN, so the lock screen asks for the password.
 pub fn clear_pin(password: &str) -> Outcome {
     outcome(run(&["clear", password]))
@@ -128,6 +163,19 @@ mod tests {
         assert!(may_be_pin("1234"));
         assert!(may_be_pin("123456789012"));
         assert!(!may_be_pin("123"));
+    }
+
+    #[test]
+    fn only_a_confirmed_pin_is_right() {
+        let said = |answer| checked(Some(answer));
+        assert_eq!(said(serde_json::json!({"event": "confirmed"})), Checked::Right);
+        assert_eq!(said(serde_json::json!({"event": "wrong-pin"})), Checked::Wrong);
+        let wait = serde_json::json!({"event": "rate-limited", "retry_ms": 29_001});
+        assert_eq!(said(wait), Checked::Wait(30));
+        assert_eq!(said(serde_json::json!({"event": "status"})), Checked::Failed);
+        assert_eq!(said(serde_json::json!({})), Checked::Failed);
+        assert_eq!(checked(None), Checked::Failed);
+        assert_eq!(check_pin("12"), Checked::Wrong);
     }
 
     /// Reads the PIN length on a phone: `cargo test -- --ignored

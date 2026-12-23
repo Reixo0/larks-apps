@@ -14,7 +14,8 @@ use zbus::zvariant::{DynamicType, ObjectPath, OwnedObjectPath, OwnedValue, Value
 use zbus::{Connection, MatchRule, MessageStream};
 
 use super::{
-    Address, Current, Device, Failure, Metered, Network, Phase, Saved, Security, State, strongest,
+    Address, Change, Current, Device, Failure, Fixed, Metered, Network, Phase, Saved, Security,
+    State, strongest,
 };
 use crate::props::{self, Objects, Props, get, owned, path};
 
@@ -141,6 +142,7 @@ impl Nm {
         state.device = Some(Device {
             path: device_path.clone(),
             address: get(wireless, "HwAddress").unwrap_or_default(),
+            interface: get(device, "Interface").unwrap_or_default(),
         });
         if state.enabled {
             state.networks = strongest(objects.iter().filter_map(|(path, interfaces)| {
@@ -303,6 +305,7 @@ impl Nm {
             wireless.remove("cloned-mac-address");
             match address {
                 Address::Default => wireless.remove("assigned-mac-address"),
+                Address::Fresh => wireless.insert("assigned-mac-address".into(), owned("random")),
                 Address::Random => wireless.insert("assigned-mac-address".into(), owned("stable")),
                 Address::Device => {
                     wireless.insert("assigned-mac-address".into(), owned("permanent"))
@@ -310,6 +313,52 @@ impl Nm {
             };
         })
         .await
+    }
+
+    pub async fn set_sends_name(&self, id: &str, on: bool) -> zbus::Result<()> {
+        self.change(id, |settings| {
+            for name in ["ipv4", "ipv6"] {
+                let ip = section(settings, name);
+                // Both forms at their default say yes; the older one is what
+                // the newer falls back to.
+                ip.remove("dhcp-send-hostname");
+                ip.remove("dhcp-send-hostname-v2");
+                if !on {
+                    ip.insert("dhcp-send-hostname-v2".into(), owned(0i32));
+                }
+            }
+        })
+        .await
+    }
+
+    pub async fn password(&self, id: &str, security: Security) -> zbus::Result<Option<String>> {
+        if !security.password() {
+            return Ok(None);
+        }
+        let secrets: Settings = self
+            .call(id, CONNECTION, "GetSecrets", &("802-11-wireless-security",))
+            .await?;
+        let key = if security == Security::Wep { "wep-key0" } else { "psk" };
+        Ok(get(secrets.get("802-11-wireless-security"), key))
+    }
+
+    pub async fn edit(&self, id: &str, security: Security, change: Change) -> Result<(), Failure> {
+        self.change(id, |settings| {
+            if let Some(password) = change.password {
+                set_password(settings, security, password);
+            }
+            if let Some(ip) = change.ip {
+                set_ip(settings, ip);
+            }
+        })
+        .await
+        .map_err(failed)
+    }
+
+    pub async fn rejoin(&self, device: &Device, id: &str, security: Security) -> Result<(), Failure> {
+        let states = self.device_states(device).await.map_err(failed)?;
+        self.activate(id, device, "/").await.map_err(failed)?;
+        outcome(states, security).await
     }
 
     /// Rewrites saved connection `id` with `edit` made to its settings, its
@@ -347,6 +396,52 @@ fn set_password(settings: &mut Settings, security: Security, password: String) {
     section.insert("psk-flags".into(), owned(0u32));
 }
 
+/// An address set by hand, or whatever the network gives.
+fn set_ip(settings: &mut Settings, fixed: Option<Fixed>) {
+    let ip = section(settings, "ipv4");
+    // The older forms, too, which would say the opposite.
+    for name in ["addresses", "address-data", "gateway", "dns", "dns-data", "routes", "route-data"] {
+        ip.remove(name);
+    }
+    let Some(fixed) = fixed else {
+        ip.insert("method".into(), owned("auto"));
+        return;
+    };
+    ip.insert("method".into(), owned("manual"));
+    let address: HashMap<&str, Value> = HashMap::from([
+        ("address", Value::from(fixed.address.to_string())),
+        ("prefix", Value::from(fixed.prefix)),
+    ]);
+    ip.insert("address-data".into(), owned(vec![address]));
+    if let Some(gateway) = fixed.gateway {
+        ip.insert("gateway".into(), owned(gateway.to_string()));
+    }
+    // The bytes of each address read as one number, in the phone's order.
+    let dns: Vec<u32> = fixed.dns.iter().map(|ip| u32::from_ne_bytes(ip.octets())).collect();
+    if !dns.is_empty() {
+        ip.insert("dns".into(), owned(dns));
+    }
+}
+
+/// The address set by hand in a connection's IPv4 settings.
+fn fixed(ip: Option<&HashMap<String, OwnedValue>>) -> Option<Fixed> {
+    if get::<String>(ip, "method").as_deref() != Some("manual") {
+        return None;
+    }
+    let data = get::<Vec<HashMap<String, OwnedValue>>>(ip, "address-data")?;
+    let first = data.first();
+    Some(Fixed {
+        address: get::<String>(first, "address")?.parse().ok()?,
+        prefix: get(first, "prefix")?,
+        gateway: get::<String>(ip, "gateway").and_then(|gateway| gateway.parse().ok()),
+        dns: get::<Vec<u32>>(ip, "dns")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|ip| ip.to_ne_bytes().into())
+            .collect(),
+    })
+}
+
 fn object(path: &str) -> ObjectPath<'_> {
     ObjectPath::try_from(path).unwrap_or_else(|_| ObjectPath::from_static_str_unchecked("/"))
 }
@@ -370,7 +465,9 @@ async fn outcome(mut states: MessageStream, security: Security) -> Result<(), Fa
             let Ok((new, _, why)) = message.body().deserialize::<(u32, u32, u32)>() else {
                 continue;
             };
-            started |= new >= device_state::PREPARE;
+            // Leaving the network before counts for nothing: it goes through
+            // deactivating and disconnected first.
+            started |= (device_state::PREPARE..=device_state::ACTIVATED).contains(&new);
             match new {
                 device_state::ACTIVATED => return Ok(()),
                 device_state::FAILED => return Err(failure(why, security)),
@@ -481,7 +578,8 @@ fn saved_network(path: &str, settings: &Settings) -> Option<Saved> {
         _ => Metered::Auto,
     };
     let address = match get::<String>(wireless, "assigned-mac-address").as_deref() {
-        Some("stable" | "random") => Address::Random,
+        Some("random") => Address::Fresh,
+        Some("stable" | "stable-ssid") => Address::Random,
         Some("permanent") => Address::Device,
         _ => Address::Default,
     };
@@ -494,7 +592,17 @@ fn saved_network(path: &str, settings: &Settings) -> Option<Saved> {
         hidden: get(wireless, "hidden").unwrap_or(false),
         metered: Some(metered),
         address: Some(address),
+        sends_name: Some(sends_name(settings.get("ipv4"))),
+        fixed: fixed(settings.get("ipv4")),
     })
+}
+
+fn sends_name(ip: Option<&HashMap<String, OwnedValue>>) -> bool {
+    match get::<i32>(ip, "dhcp-send-hostname-v2") {
+        Some(0) => false,
+        Some(1) => true,
+        _ => get(ip, "dhcp-send-hostname").unwrap_or(true),
+    }
 }
 
 fn access_point(path: &str, point: &Props) -> Option<Network> {
@@ -603,4 +711,30 @@ fn addresses(config: Option<&Props>) -> Vec<String> {
             Some(format!("{address}/{prefix}"))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_set_by_hand_reads_back_and_goes_away() {
+        let mut settings = Settings::new();
+        let by_hand = Fixed::typed(["10.0.0.9", "10.0.0.1", "8", "1.1.1.1", "9.9.9.9"]).unwrap();
+        set_ip(&mut settings, Some(by_hand.clone()));
+        assert_eq!(fixed(settings.get("ipv4")), Some(by_hand));
+        set_ip(&mut settings, None);
+        assert_eq!(fixed(settings.get("ipv4")), None);
+        assert_eq!(settings["ipv4"].len(), 1);
+    }
+
+    #[test]
+    fn the_name_is_sent_unless_told_not_to() {
+        let mut settings = Settings::new();
+        assert!(sends_name(settings.get("ipv4")));
+        section(&mut settings, "ipv4").insert("dhcp-send-hostname".into(), owned(false));
+        assert!(!sends_name(settings.get("ipv4")));
+        section(&mut settings, "ipv4").insert("dhcp-send-hostname-v2".into(), owned(1i32));
+        assert!(sends_name(settings.get("ipv4")));
+    }
 }
