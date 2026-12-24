@@ -18,18 +18,19 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{
-    App, AsyncApp, Bounds, Context, Entity, FocusHandle, Focusable, Font, Pixels, RenderImage, ScrollHandle,
+    App, AsyncApp, Context, Entity, FocusHandle, Focusable, Font, Pixels, ScrollHandle,
     Subscription, Task, UniformListScrollHandle, WeakEntity, Window, actions, prelude::*,
 };
 use larks_look::words::fill;
 use larks_look::{Look, SettingsWatch, Tween, mobile};
 use larks_look_gpui::Toast;
 use larks_look_gpui::input::{Submitted, TextInput};
+use larks_viewer::Pulse;
+use larks_viewer::thumbs::Thumbs;
 
 use crate::entries::{self, Entry, Kind};
 use crate::jobs::{Done, Job, Work};
@@ -39,16 +40,13 @@ use crate::ops::{Bin, Binned};
 use crate::places::{self, Place};
 use crate::prefs::Prefs;
 use crate::picker::Ask;
-use crate::{archive, jobs, open, ops, pictures};
+use crate::{archive, jobs, open, ops};
 use dialogs::Dialog;
 use pick::Picker;
 use viewer::Viewer;
 
 actions!(files, [Back]);
 
-/// Thumbnails kept, and how many are made at once.
-const KEPT: usize = 400;
-const MAKERS: usize = 4;
 /// The most files a kind's screen or a search lists.
 const MOST: usize = 1000;
 const RECENT: usize = 8;
@@ -93,13 +91,6 @@ struct Search {
     looking: Option<Task<()>>,
     scroll: UniformListScrollHandle,
     _changes: Vec<Subscription>,
-}
-
-enum Thumbnail {
-    Making,
-    /// When it was last drawn, and how it fades in.
-    Made(Arc<RenderImage>, u64, Tween),
-    Failed,
 }
 
 /// The menus, by what opens them.
@@ -165,16 +156,11 @@ struct Moves {
     marks: HashMap<PathBuf, Way>,
     shuffle: Option<Shuffle>,
     spin: Option<Tween>,
-    thumbnails: Option<Tween>,
     viewer: Way,
     gone_viewer: Option<Viewer>,
-    bars: Shown<()>,
     /// The bar of the song that plays.
     player: Shown<()>,
-    /// The button that was pressed last, and its pulse.
-    pulse: Option<(&'static str, Tween)>,
-    /// Where the pictures of the page are, for one to grow out of.
-    faces: Rc<RefCell<HashMap<PathBuf, Bounds<Pixels>>>>,
+    pulse: Pulse,
 }
 
 pub struct Files {
@@ -195,22 +181,21 @@ pub struct Files {
     moves: Moves,
     dialog: Option<Dialog>,
     field: Entity<TextInput>,
+    /// A PDF or a text.
     viewer: Option<Viewer>,
+    /// Photos, videos and songs.
+    show: Entity<larks_viewer::Viewer>,
+    /// Where the thumbnails are, for it.
+    faces: Rc<RefCell<larks_viewer::Faces>>,
     playback: Entity<Playback>,
     /// The window: its size, and pixels to one of it.
     extent: ((f32, f32), f32),
-    /// Whether it was made to cover the status bar.
-    full: bool,
-    /// Its size when it does not, and how high the status bar is.
-    bare: (f32, f32),
-    status: f32,
     toast: Option<(Toast, Task<()>)>,
     /// Put in the bin last, to bring back while its notice shows.
     undo: Option<(Vec<Binned>, Instant)>,
     keyboard: f32,
     serial: u64,
-    thumbnails: HashMap<PathBuf, (SystemTime, Thumbnail)>,
-    wanted: async_channel::Sender<Entry>,
+    thumbs: Thumbs,
     /// The bin's things by where they are in it.
     binned: HashMap<PathBuf, Binned>,
     /// Set in a window an app opened to choose files.
@@ -234,8 +219,14 @@ impl Files {
         let font = gpui::font(look.font_family(&cx.text_system().all_font_names()));
         let field = cx.new(|cx| TextInput::new("", &look, 1, cx));
         let playback = media::playback(cx);
+        let places = places::standard(&places::home());
+        let shared = places.clone();
+        let tools = larks_viewer::Tools { share: Rc::new(move |entry| shareable(&shared, entry)), row: false };
+        let show = cx.new(|cx| larks_viewer::Viewer::new(look.clone(), tools, cx));
+        show.read(cx).faces().borrow_mut().round = larks_viewer::ROUND;
         let mut subscriptions = vec![
             cx.observe(&playback, |_, _, cx| cx.notify()),
+            cx.subscribe(&show, |this, _, event, cx| this.asked(event, cx)),
             cx.subscribe_in(&field, window, |this, _, _: &Submitted, window, cx| {
                 this.submit(window, cx)
             }),
@@ -243,7 +234,7 @@ impl Files {
                 if visibility.is_visible() {
                     this.refresh(cx);
                 } else {
-                    this.look_away(cx);
+                    this.show.update(cx, |show, cx| show.look_away(cx));
                 }
             }),
         ];
@@ -254,26 +245,14 @@ impl Files {
                 cx.notify();
             }));
         }
-        let (wanted, asked) = async_channel::unbounded::<Entry>();
-        let (made, came) = async_channel::unbounded();
-        for _ in 0..MAKERS {
-            let (asked, made) = (asked.clone(), made.clone());
-            std::thread::spawn(move || {
-                while let Ok(entry) = asked.recv_blocking() {
-                    let picture = pictures::thumbnail(&entry);
-                    if made.send_blocking((entry, picture)).is_err() {
-                        return;
-                    }
-                }
-            });
-        }
+        let (thumbs, came) = Thumbs::new();
         let mut this = Self {
             look,
             font,
             focus_handle: cx.focus_handle(),
             prefs: Prefs::load(),
             screens: Vec::new(),
-            places: places::standard(&places::home()),
+            places,
             space: places::space(&places::home()),
             home_scroll: ScrollHandle::new(),
             selected: BTreeSet::new(),
@@ -298,36 +277,35 @@ impl Files {
                 marks: HashMap::new(),
                 shuffle: None,
                 spin: None,
-                thumbnails: None,
                 viewer: Way::at(0.0),
                 gone_viewer: None,
-                bars: Shown::new(),
                 player: Shown::new(),
-                pulse: None,
-                faces: Rc::default(),
+                pulse: Pulse::default(),
             },
             dialog: None,
             field,
             viewer: None,
+            faces: show.read(cx).faces(),
+            show,
             playback: playback.clone(),
             extent: ((0.0, 0.0), 1.0),
-            full: false,
-            bare: (0.0, 0.0),
-            status: 0.0,
             toast: None,
             undo: None,
             keyboard: 0.0,
             serial: 0,
-            thumbnails: HashMap::new(),
-            wanted,
+            thumbs,
             binned: HashMap::new(),
             picker: None,
             _tasks: vec![
                 cx.spawn(async move |this, cx| Self::follow_settings(this, cx).await),
                 cx.spawn(async move |this, cx| Self::follow_folder(this, cx).await),
                 cx.spawn(async move |this, cx| {
-                    while let Ok((entry, picture)) = came.recv().await {
-                        if this.update(cx, |this, cx| this.pictured(entry, picture, cx)).is_err() {
+                    while let Ok(made) = came.recv().await {
+                        let taken = this.update(cx, |this, cx| {
+                            this.thumbs.came(made, &this.look, cx);
+                            cx.notify();
+                        });
+                        if taken.is_err() {
                             return;
                         }
                     }
@@ -358,6 +336,7 @@ impl Files {
                 if let Some(picker) = &this.picker {
                     picker.name.update(cx, |field, cx| field.restyle(&look, cx));
                 }
+                this.show.update(cx, |show, cx| show.set_look(look.clone(), cx));
                 this.look = look;
                 cx.notify();
             });
@@ -508,6 +487,7 @@ impl Files {
         self.drawer = false;
         self.close_dialog(window, cx);
         self.close_viewer();
+        self.show.update(cx, |show, cx| show.close(cx));
         if self.search.take().is_some() {
             window.focus(&self.focus_handle, cx);
         }
@@ -520,6 +500,8 @@ impl Files {
             self.close_dialog(window, cx);
         } else if self.drawer {
             self.drawer = false;
+        } else if self.show.read(cx).is_open() {
+            self.show.update(cx, |show, cx| show.close(cx));
         } else if self.viewer.is_some() {
             self.close_viewer();
         } else if !self.selected.is_empty() {
@@ -787,9 +769,9 @@ impl Files {
         }
         match entry.kind {
             Kind::Folder => self.go(At::Folder(entry.path), cx),
-            Kind::Image => self.view_picture(entry, cx),
+            Kind::Image | Kind::Video => self.look_at(entry, cx),
             Kind::Text => self.view_text(entry, cx),
-            Kind::Video | Kind::Audio => self.listen(entry, cx),
+            Kind::Audio => self.listen(entry, cx),
             Kind::Document if entry.name.to_lowercase().ends_with(".pdf") => self.view_pages(entry, cx),
             Kind::Archive if archive::stem(&entry.name).is_some() => {
                 let path = entry.path.clone();
@@ -1025,10 +1007,8 @@ impl Files {
         self.share_picture(path, cx);
     }
 
-    /// Android's share sheet reads only the folders it shares.
     fn shareable(&self, entry: &Entry) -> bool {
-        entry.kind == Kind::Image
-            && self.places.iter().any(|place| place.shared && entry.path.starts_with(&place.path))
+        shareable(&self.places, entry)
     }
 
     fn share_picture(&mut self, path: PathBuf, cx: &mut Context<Self>) {
@@ -1041,64 +1021,6 @@ impl Files {
             }
         })
         .detach();
-        cx.notify();
-    }
-
-    /// The thumbnail of `entry`, asked for if there is none yet.
-    fn thumbnail(&mut self, entry: &Entry, now: Instant) -> Option<(Arc<RenderImage>, f32)> {
-        if !pictures::pictured(entry) {
-            return None;
-        }
-        self.serial += 1;
-        let serial = self.serial;
-        if let Some((modified, thumbnail)) = self.thumbnails.get_mut(&entry.path)
-            && *modified == entry.modified
-        {
-            return match thumbnail {
-                Thumbnail::Made(image, used, fade) => {
-                    *used = serial;
-                    Some((image.clone(), fade.progress(now)))
-                }
-                _ => None,
-            };
-        }
-        self.thumbnails.insert(entry.path.clone(), (entry.modified, Thumbnail::Making));
-        let _ = self.wanted.try_send(entry.clone());
-        None
-    }
-
-    fn pictured(&mut self, entry: Entry, picture: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
-        self.serial += 1;
-        let thumbnail = match picture {
-            Some(image) => {
-                let fade = self.look.tween(moves::GO);
-                self.moves.thumbnails = Some(fade);
-                Thumbnail::Made(image, self.serial, fade)
-            }
-            None => Thumbnail::Failed,
-        };
-        let old = self.thumbnails.insert(entry.path, (entry.modified, thumbnail));
-        if let Some((_, Thumbnail::Made(image, ..))) = old {
-            cx.drop_image(image, None);
-        }
-        // The ones not drawn for longest go.
-        if self.thumbnails.len() > KEPT + KEPT / 4 {
-            let mut used: Vec<(u64, PathBuf)> = self
-                .thumbnails
-                .iter()
-                .filter_map(|(path, (_, thumbnail))| match thumbnail {
-                    Thumbnail::Made(_, used, _) => Some((*used, path.clone())),
-                    _ => None,
-                })
-                .collect();
-            used.sort();
-            let extra = used.len().saturating_sub(KEPT);
-            for (_, path) in used.into_iter().take(extra) {
-                if let Some((_, Thumbnail::Made(image, ..))) = self.thumbnails.remove(&path) {
-                    cx.drop_image(image, None);
-                }
-            }
-        }
         cx.notify();
     }
 
@@ -1168,7 +1090,6 @@ impl Files {
     }
 
     fn follow(&mut self, now: Instant, cx: &mut Context<Self>) {
-        self.follow_media(now, cx);
         self.follow_pages(now, cx);
         let (docked, snack) = (self.docked(), self.snack(now));
         let player = self.playing(cx).then_some(());
@@ -1205,7 +1126,6 @@ impl Files {
         moves.grid.follow(self.prefs.grid, look, now);
         moves.shuffle.take_if(|shuffle| !shuffle.running(now));
         moves.spin.take_if(|spin| !spin.running(now));
-        moves.thumbnails.take_if(|fade| !fade.running(now));
         for path in &self.selected {
             let mark = moves.marks.entry(path.clone()).or_insert(Way::at(0.0));
             mark.go(1.0, look.tween(moves::COME), now);
@@ -1216,12 +1136,9 @@ impl Files {
             }
             mark.running(now) || mark.value(now) > 0.0
         });
-        let bars = matches!(self.viewer, Some(Viewer::Picture { bars: true, .. } | Viewer::Media { bars: true, .. }));
-        moves.bars.follow(bars.then_some(()), look, small, now);
         moves.player.follow(player, look, small, now);
         if moves.gone_viewer.is_some() && !moves.viewer.running(now) {
             let gone = moves.gone_viewer.take();
-            self.unwatch(gone.as_ref(), cx);
             viewer::drop_pictures(gone, cx);
         }
     }
@@ -1239,15 +1156,12 @@ impl Files {
             || moves.grid.running(now)
             || moves.shuffle.is_some()
             || moves.spin.is_some()
-            || moves.thumbnails.is_some()
+            || self.thumbs.fading(now)
             || moves.marks.values().any(|mark| mark.running(now))
             || moves.viewer.running(now)
-            || moves.bars.way.running(now)
             || moves.player.way.running(now)
-            || moves.pulse.as_ref().is_some_and(|(_, tween)| tween.running(now))
-            || matches!(&self.viewer, Some(Viewer::Media { taps, .. }) if taps.running(now))
+            || moves.pulse.running(now)
             || matches!(&self.viewer, Some(Viewer::Pages(pages)) if pages.moves(now))
-            || matches!(&self.viewer, Some(Viewer::Picture { offset, .. }) if offset.running(now))
             || self.picker.as_ref().is_some_and(|picker| picker.risen.running(now))
             || self.toast.as_ref().is_some_and(|(toast, _)| toast.animating(now))
     }
@@ -1286,6 +1200,12 @@ impl Screen {
         }
         self.shown = Rc::new(shown);
     }
+}
+
+/// Android's share sheet reads only the folders it shares.
+fn shareable(places: &[Place], entry: &Entry) -> bool {
+    entry.kind == Kind::Image
+        && places.iter().any(|place| place.shared && entry.path.starts_with(&place.path))
 }
 
 fn stamp_of(folder: &Path) -> Option<SystemTime> {

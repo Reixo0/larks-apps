@@ -1,5 +1,5 @@
 //! Thumbnails and whole pictures, made on threads of their own and kept in
-//! ~/.cache/larks-files, so a folder never waits for its photos.
+//! ~/.cache/larks-files, which the apps share, so a folder never waits for its photos.
 
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -12,7 +12,7 @@ use image::{DynamicImage, Frame, ImageDecoder, ImageReader, Limits, RgbaImage};
 
 use crate::entries::{Entry, Kind};
 use crate::places::home;
-use crate::player::HARDWARE;
+use crate::player::{HARDWARE, TRIES};
 
 /// Side of a thumbnail and longest side of a picture on the whole screen, px.
 const THUMBNAIL: u32 = 320;
@@ -58,11 +58,21 @@ fn frame(path: &Path, second: &str, longest: u32) -> Option<DynamicImage> {
     frame_by("ffmpeg", "png", path, second, longest)
 }
 
+/// The first picture of a video, by the phone's own decoder.
+fn frame_by_hardware(path: &Path, longest: u32) -> Option<DynamicImage> {
+    if !Path::new(HARDWARE).exists() {
+        return None;
+    }
+    (0..TRIES).find_map(|_| frame_by(HARDWARE, "ppm", path, "0", longest))
+}
+
 fn frame_by(program: &str, codec: &str, path: &Path, second: &str, longest: u32) -> Option<DynamicImage> {
     // Going to the very start would pass over a song's cover.
     let from = if second == "0" { &[][..] } else { &["-ss", second][..] };
     let output = Command::new(program)
         .args(["-v", "error"])
+        // FFmpeg's own is what failed; HEVC is all this one is needed for.
+        .args(if program == HARDWARE { &["-c:v", "hevc_v4l2m2m"][..] } else { &[] })
         .args(from)
         .arg("-i")
         .arg(path)
@@ -102,7 +112,7 @@ pub fn thumbnail(entry: &Entry) -> Option<Arc<RenderImage>> {
         Kind::Video => frame(&entry.path, "1", 2 * THUMBNAIL)
             .or_else(|| frame(&entry.path, "0", 2 * THUMBNAIL))
             // Those the processor has no decoder for.
-            .or_else(|| frame_by(HARDWARE, "ppm", &entry.path, "0", 2 * THUMBNAIL)),
+            .or_else(|| frame_by_hardware(&entry.path, 2 * THUMBNAIL)),
         _ => decode(&entry.path).or_else(|| frame(&entry.path, "0", 2 * THUMBNAIL)),
     }?;
     // The middle square: every place it is drawn in is one.
@@ -132,8 +142,21 @@ pub fn cover(entry: &Entry) -> Option<(PathBuf, Arc<RenderImage>)> {
     Some((kept, render(small)))
 }
 
-/// `path` as large as the screen shows it.
-pub fn whole(path: &Path) -> Option<Arc<RenderImage>> {
-    let image = decode(path).or_else(|| frame(path, "0", SCREEN))?;
-    Some(render(shrink(image, SCREEN)))
+/// `entry` as large as the screen shows it, or `closer` twice that; of a
+/// video, its first picture.
+pub fn whole(entry: &Entry, closer: bool) -> Option<Arc<RenderImage>> {
+    let longest = if closer { 2 * SCREEN } else { SCREEN };
+    let path = &entry.path;
+    let image = if entry.kind == Kind::Video {
+        frame_by("ffmpeg", "ppm", path, "0", longest).or_else(|| frame_by_hardware(path, longest))
+    } else {
+        decode(path).or_else(|| frame(path, "0", longest))
+    }?;
+    Some(render(shrink(image, longest)))
+}
+
+/// Whether `image`, as `whole` made it, may have lost some of what was there.
+pub fn shrunk(image: &RenderImage) -> bool {
+    let size = image.size(0);
+    size.width.0.max(size.height.0) as u32 == SCREEN
 }

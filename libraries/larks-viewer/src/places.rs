@@ -148,7 +148,7 @@ pub fn search(folder: &Path, words: &str, hidden: bool, most: usize) -> Vec<Entr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::tests::Place as Folder;
+    use crate::trial::Place as Folder;
 
     #[test]
     fn standard_folders_follow_the_config() {

@@ -6,9 +6,9 @@ use std::time::Instant;
 use gpui::{Context, DispatchPhase, Div, FontWeight, Stateful, TouchEvent, TouchPhase, canvas, div, prelude::*, px, relative};
 use larks_look::mobile;
 use larks_look::words::fill;
+use larks_viewer::looks;
 use larks_look_gpui::{Icon, color, dp, icon, say, solid, sp, weight};
 
-use super::draw::looks;
 use super::{At, Files, kind_name};
 use crate::entries::{self, Kind};
 use crate::places;

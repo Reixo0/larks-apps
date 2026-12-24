@@ -27,11 +27,13 @@ profile and the `[patch.crates-io]` entries GPUI needs (zed's `async-process`,
 | [`settings`](apps/settings) | Phone settings: pages in groups, search, Islands controls; the settings are made up for now |
 | [`sensors`](apps/sensors) | What the phone's sensors read, from LarksPhone's steinerd: orientation, compass, level, gyroscope, ambient light, proximity |
 | [`files`](apps/files) | File manager: folders, search, bin, archives, photos and texts; copies go on without its window |
+| [`gallery`](apps/gallery) | Photos and videos by day and by album, with the viewer Files has |
 
 ## Libraries
 
 | Name | Purpose |
 |---|---|
+| [`larks-viewer`](libraries/larks-viewer) | The full-screen viewer of photos, videos and songs, and what it and the file lists read with |
 | [`larks-contacts`](libraries/larks-contacts) | The contacts folder of vCard files, number matching as dmail does, inotify following |
 | [`larks-look`](libraries/larks-look) | Larks's application look: dark and light palettes, floors, radii, motion, mobile layout tokens, live settings |
 | [`larks-look-gpui`](libraries/larks-look-gpui) | The mobile materials as GPUI elements: island, glass group, chip, the text field, shared icons |

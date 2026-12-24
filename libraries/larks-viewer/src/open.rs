@@ -73,7 +73,7 @@ pub fn apps(path: &Path) -> Vec<App> {
             }
         }
     }
-    apps.retain(|app| !app.entry.ends_with("org.larks.Files.desktop"));
+    apps.retain(|app| !app.entry.ends_with(format!("{}.desktop", crate::owner().id)));
     apps.sort_by_key(|app| app.name.to_lowercase());
     apps
 }
@@ -112,7 +112,7 @@ fn run(command: &mut Command) -> io::Result<()> {
         return Ok(());
     }
     let text = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    eprintln!("files: {command:?}: {text}");
+    eprintln!("larks-viewer: {command:?}: {text}");
     Err(io::Error::other(text))
 }
 

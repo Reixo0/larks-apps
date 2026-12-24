@@ -11,9 +11,8 @@ use zbus::interface;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, Value};
 
-use crate::instance;
+use crate::owner;
 
-const NAME: &str = "org.mpris.MediaPlayer2.LarksFiles";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const MICRO: f64 = 1e6;
 
@@ -95,7 +94,7 @@ struct Root;
 #[interface(name = "org.mpris.MediaPlayer2")]
 impl Root {
     fn raise(&self) {
-        instance::raise();
+        (owner().raise)();
     }
     fn quit(&self) {}
     #[zbus(property)]
@@ -112,11 +111,11 @@ impl Root {
     }
     #[zbus(property)]
     fn identity(&self) -> &str {
-        "Files"
+        owner().name
     }
     #[zbus(property)]
     fn desktop_entry(&self) -> &str {
-        instance::NAME
+        owner().id
     }
     #[zbus(property)]
     fn supported_uri_schemes(&self) -> Vec<String> {
@@ -235,11 +234,12 @@ impl Player {
 /// Tells what comes on `songs`, and passes on what is asked of the player.
 pub async fn serve(songs: Receiver<Option<Song>>, commands: Sender<Command>) {
     if let Err(error) = tell(songs, commands).await {
-        eprintln!("files: media controls: {error}");
+        eprintln!("larks-viewer: media controls: {error}");
     }
 }
 
 async fn tell(songs: Receiver<Option<Song>>, commands: Sender<Command>) -> zbus::Result<()> {
+    let name = format!("org.mpris.MediaPlayer2.Larks{}", owner().name);
     let told = Told(Arc::default());
     let bus = zbus::connection::Builder::session()?
         .serve_at(PATH, Root)?
@@ -257,13 +257,13 @@ async fn tell(songs: Receiver<Option<Song>>, commands: Sender<Command>) -> zbus:
         let Some(song) = song else {
             if named {
                 player.get().await.playback_status_changed(player.signal_emitter()).await?;
-                bus.release_name(NAME).await?;
+                bus.release_name(name.as_str()).await?;
                 named = false;
             }
             continue;
         };
         if !named {
-            bus.request_name(NAME).await?;
+            bus.request_name(name.as_str()).await?;
             named = true;
             continue;
         }

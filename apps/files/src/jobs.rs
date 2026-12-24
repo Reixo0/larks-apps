@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_channel::Receiver;
-use larks_look::words::{fill, tr};
+use larks_look::words::tr;
+pub use larks_viewer::count;
 use zbus::zvariant::Value;
 
 use crate::ops::{self, Bin, Binned, Progress};
@@ -51,15 +52,6 @@ static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
 pub fn running() -> bool {
     RUNNING.load(Ordering::SeqCst) > 0
-}
-
-/// `one` for a single item, else `many` with the count in it.
-pub fn count(number: usize, one: &'static str, many: &'static str) -> String {
-    if number == 1 {
-        tr(one).to_owned()
-    } else {
-        fill(many, &[("count", &number.to_string())])
-    }
 }
 
 fn now() -> String {

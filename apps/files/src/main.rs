@@ -1,23 +1,13 @@
 //! Files: the phone's files, as a phone shows them.
 
 mod archive;
-mod entries;
 mod files;
 mod instance;
 mod jobs;
-mod media;
-mod moves;
-mod mpris;
-mod open;
-mod ops;
 mod pdf;
 mod picker;
-mod pictures;
-mod places;
-mod player;
 mod portal;
 mod prefs;
-mod sound;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -29,6 +19,7 @@ use gpui::{
 };
 use gpui_platform::application;
 use larks_look_gpui::input;
+use larks_viewer::{entries, media, moves, open, ops, pictures, places};
 use zbus::fdo::RequestNameFlags;
 
 use crate::files::{Back, Files};
@@ -59,6 +50,7 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|first| first == "--portal") {
         return portal::main();
     }
+    larks_viewer::own(larks_viewer::Owner { id: instance::NAME, name: "Files", raise: instance::raise });
     let (path, inside) = asked();
     let (opener, opens) = async_channel::unbounded();
     instance::raise_through(opener.clone());

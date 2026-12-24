@@ -24,6 +24,9 @@ use crate::sound::Sound;
 pub const RATE: u32 = 48_000;
 /// An FFmpeg that has the hardware's decoders; the system's has none.
 pub const HARDWARE: &str = "/usr/libexec/larks/ffmpeg-hw";
+/// How often it is tried: it fails at the start of about every second video
+/// that is small (640x360), and never of those from 1080p on.
+pub const TRIES: usize = 5;
 const SAMPLE: usize = 4;
 /// Sound written at a time, in samples: 20 ms.
 const CHUNK: usize = RATE as usize / 50;
@@ -223,7 +226,7 @@ impl Shared {
         command.stdin(Stdio::null()).stdout(Stdio::piped());
         // SAFETY: prctl is safe to call between fork and exec.
         unsafe {
-            // It does not outlive Files, however Files ends.
+            // It does not outlive the app, however that ends.
             command.pre_exec(|| {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 Ok(())
@@ -235,7 +238,7 @@ impl Shared {
         }
         let mut child = command
             .spawn()
-            .inspect_err(|error| eprintln!("files: ffmpeg: {error}"))
+            .inspect_err(|error| eprintln!("larks-viewer: ffmpeg: {error}"))
             .ok()?;
         let out = child.stdout.take();
         readers.push(child);
@@ -322,7 +325,9 @@ impl Run {
             std::thread::spawn(move || {
                 // The processor takes what the hardware can't.
                 let hardware = hardware(&video.codec);
-                let some = hardware.is_some_and(|_| pictures(&shared, &path, &video, size, from, hardware))
+                let some = hardware.is_some()
+                    && (0..TRIES)
+                        .any(|_| !shared.stopped() && pictures(&shared, &path, &video, size, from, hardware))
                     || !shared.stopped() && pictures(&shared, &path, &video, size, from, None);
                 if !some && !shared.stopped() {
                     let _ = shared.events.send_blocking(Event::Blind);
@@ -458,7 +463,7 @@ fn sounds(shared: &Shared, path: &Path, from: f64) -> bool {
         Ok(sound) => Some(sound),
         Err(error) => {
             // Without a way out the time still goes on, by the clock.
-            eprintln!("files: sound: {error}");
+            eprintln!("larks-viewer: sound: {error}");
             None
         }
     };
@@ -492,7 +497,7 @@ fn sounds(shared: &Shared, path: &Path, from: f64) -> bool {
             }
         };
         let waiting = heard.unwrap_or_else(|error| {
-            eprintln!("files: sound: {error}");
+            eprintln!("larks-viewer: sound: {error}");
             sound = None;
             0
         });

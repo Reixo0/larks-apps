@@ -370,6 +370,7 @@ pub fn nested_radius(container: f32, inset: f32) -> f32 {
     (container - inset).max(MIN_RADIUS)
 }
 
+#[derive(Clone)]
 pub struct Look {
     pub appearance: Appearance,
     pub palette: palette::Palette,

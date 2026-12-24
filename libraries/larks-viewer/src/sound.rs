@@ -1,5 +1,5 @@
 //! A way out for sound: ALSA's default, which PipeWire takes. The library is
-//! opened when something plays, so Files starts without one.
+//! opened when something plays, so the app starts without one.
 
 use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::io;

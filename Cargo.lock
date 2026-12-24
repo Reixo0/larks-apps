@@ -1378,6 +1378,7 @@ dependencies = [
  "jiff",
  "larks-look",
  "larks-look-gpui",
+ "larks-viewer",
  "libc",
  "serde_json",
  "zbus 5.19.0",
@@ -1664,6 +1665,22 @@ name = "g2poly"
 version = "1.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
+
+[[package]]
+name = "gallery"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "futures-lite",
+ "gpui",
+ "gpui_platform",
+ "image",
+ "jiff",
+ "larks-look",
+ "larks-look-gpui",
+ "larks-viewer",
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "generic-array"
@@ -2728,6 +2745,21 @@ name = "larks-text-prediction"
 version = "0.0.0"
 dependencies = [
  "flate2",
+]
+
+[[package]]
+name = "larks-viewer"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "gpui",
+ "image",
+ "jiff",
+ "larks-look",
+ "larks-look-gpui",
+ "libc",
+ "serde_json",
+ "zbus 5.19.0",
 ]
 
 [[package]]

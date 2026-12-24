@@ -11,7 +11,8 @@ use gpui::{
 };
 use jiff::{Timestamp, Zoned, tz::TimeZone};
 use larks_look::words::{fill, tr};
-use larks_look::{Appearance, mobile};
+use larks_look::mobile;
+use larks_viewer::looks;
 use larks_look_gpui::{Icon, color, dp, icon, on_long_press, say, solid, sp, weight};
 
 use super::{At, Dock, Files, Menu, Snack, dialogs::Dialog};
@@ -40,23 +41,6 @@ const MENU_PAD: f32 = 8.0;
 /// choice made, and what it does.
 pub(super) type Item = (SharedString, bool, bool, Rc<dyn Fn(&mut Files, &mut Window, &mut Context<Files>)>);
 
-/// The icon and colours of a kind: the tile in the dark and in the light
-/// appearance, and what is on it (Android's homepage colours).
-pub fn looks(kind: Kind) -> (Icon, u32, u32, u32) {
-    match kind {
-        Kind::Folder => (Icon::Folder, 0xA1C9FF, 0xD0E4FF, 0x04409F),
-        Kind::Image => (Icon::Photos, 0x60D5F3, 0xACEDFF, 0x004E5D),
-        Kind::Video => (Icon::Play, 0xFFB3AE, 0xFFDADC, 0x8A1A16),
-        Kind::Audio => (Icon::Music, 0xFFB683, 0xFFDCC3, 0x753403),
-        Kind::Document => (Icon::FileText, 0xFCBD00, 0xFFE07C, 0x6D3A01),
-        Kind::Text => (Icon::FileText, 0xC7C7C7, 0xE3E3E3, 0x474747),
-        Kind::Archive => (Icon::Zip, 0xD9BAFD, 0xEEDCFE, 0x5629A4),
-        Kind::App => (Icon::Android, 0x80DA88, 0xBEEFBB, 0x00522C),
-        Kind::Other => (Icon::FileText, 0xC7C7C7, 0xE3E3E3, 0x474747),
-    }
-}
-
-/// `at` as a short date: the time today, the day this year.
 pub fn date(at: SystemTime, long: bool) -> String {
     let Ok(at) = Timestamp::try_from(at) else {
         return String::new();
@@ -105,26 +89,17 @@ impl Files {
     }
 
     pub(super) fn tile(&self, glyph: Icon, dark: u32, light: u32, ink: u32, size: f32) -> Div {
-        let fill = if self.look.appearance == Appearance::Dark { dark } else { light };
-        div()
-            .flex_none()
-            .size(dp(size))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(dp(size * ROUND))
-            .bg(solid(fill))
-            .child(icon(glyph, dp(size * 0.58), solid(ink)))
+        larks_viewer::tile(&self.look, (glyph, dark, light, ink), size)
     }
 
     /// The picture of `entry`, or its kind's tile, `size` dp square.
     fn face(&mut self, entry: &Entry, size: f32, now: Instant) -> Div {
         let (glyph, dark, light, ink) = looks(entry.kind);
-        let Some((image, there)) = self.thumbnail(entry, now) else {
+        let Some((image, there)) = self.thumbs.get(entry, now) else {
             return self.tile(glyph, dark, light, ink, size);
         };
         // Where it is, for the picture to grow out of.
-        let faces = self.moves.faces.clone();
+        let faces = self.faces.clone();
         let path = entry.path.clone();
         let place = canvas(
             move |bounds, _, _| {
@@ -148,7 +123,7 @@ impl Files {
                     .rounded(dp(size * ROUND))
                     .object_fit(ObjectFit::Cover),
             )
-            .when(entry.kind == Kind::Image, |face| face.child(place.absolute().inset_0().size_full()))
+            .when(matches!(entry.kind, Kind::Image | Kind::Video), |face| face.child(place.absolute().inset_0().size_full()))
             .when(entry.kind == Kind::Video, |face| {
                 face.child(
                     div()
@@ -1161,15 +1136,14 @@ impl Render for Files {
         let size = window.viewport_size();
         let (width, height) = (f32::from(size.width), f32::from(size.height));
         self.extent = ((width, height), window.scale_factor());
-        self.measure(window.is_fullscreen());
         self.follow(now, cx);
-        self.watch_window(window, cx);
         if self.animating(now) {
             window.request_animation_frame();
         }
-        // It reads where the pictures were last; the pages say so anew.
         let viewer = self.viewer_layer((width, height), now, cx);
-        self.moves.faces.borrow_mut().clear();
+        self.faces.borrow_mut().turn();
+        let blocked = self.dialog.is_some();
+        self.show.update(cx, |show, _| show.block(blocked));
         let back = self.moves.page.as_ref().is_some_and(|page| page.back);
         let push = self.moves.page.as_ref().map_or(1.0, |page| larks_look::decelerate(page.clock.progress(now)));
         let (shown, leaving) = moves::pages(push, back);
@@ -1200,12 +1174,13 @@ impl Render for Files {
             .children(self.player_bar(now, cx))
             .children(self.dock(now, cx))
             .children(viewer)
+            .child(self.show.clone())
             .children(self.drawer_layer(now, cx))
             .children(self.menu_layer((width, height), now, cx))
             .children(self.dialog_layer(now, cx))
             .children(self.toast.as_ref().and_then(|(toast, _)| {
                 // Clear of the row and of what floats over it.
-                let floor = if self.viewer.is_some() { self.keyboard } else { self.floor() + snack_height };
+                let floor = if self.viewer.is_some() || self.show.read(cx).is_open() { self.keyboard } else { self.floor() + snack_height };
                 toast.over(&self.look, now, floor)
             }));
         div()

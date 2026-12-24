@@ -143,7 +143,8 @@ pub fn compress(paths: &[PathBuf], name: &str, progress: &Progress) -> io::Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ops::{exists, tests::Place};
+    use crate::ops::exists;
+    use larks_viewer::trial::Place;
 
     #[test]
     fn endings_come_off_whole() {

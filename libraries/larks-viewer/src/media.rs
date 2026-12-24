@@ -16,7 +16,7 @@ use crate::player::{self, Event, Info, Run};
 const HELD: Duration = Duration::from_secs(300);
 /// Going back this far into a song starts it again, before that the one
 /// before it plays, as on Android.
-const AGAIN: f64 = 3.0;
+pub(crate) const AGAIN: f64 = 3.0;
 const TICK: Duration = Duration::from_millis(250);
 
 struct Playing(Entity<Playback>);
