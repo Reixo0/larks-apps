@@ -572,6 +572,7 @@ impl Settings {
                 self.ask_pin_page(PinGoal::Change, window, cx)
             }
             Kind::Opens if item.key == "statusbar.customcarrier" => self.ask_text(item, window, cx),
+            Kind::Opens if item.key == "homescreen.clear" => self.ask_clear_home(cx),
             Kind::Opens if item.key == "display.width" => self.ask_width(window, cx),
             Kind::Opens if item.key == "statusbar.logo.image" => {
                 self.open(Screen::LogoFiles, window, cx)

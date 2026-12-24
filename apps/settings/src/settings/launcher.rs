@@ -1,6 +1,7 @@
 //! Lawnchair's previews on the Home pages: home on a grid tried out, its
 //! dock, its menu and At a Glance, and the menu's rows to put in order.
 
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{AnyElement, Context, Div, FontWeight, ObjectFit, div, img, prelude::*, px};
@@ -11,7 +12,7 @@ use super::dragging::{DragList, Dragged};
 use super::page::FAINT;
 use super::parts::{CARD_GAP, ROW_GAP, ROW_HEIGHT, ROW_PAD};
 use super::style::{PICTURE_TRIES, PICTURE_WAIT, Picture, decoded, folder};
-use super::{GUTTER, Layer, Settings};
+use super::{Dialog, GUTTER, Layer, Settings};
 use crate::catalog::{self, Item};
 use crate::larks;
 
@@ -27,6 +28,8 @@ const MENU_ROW: f32 = 56.0;
 const MENU_CORNER: f32 = 16.0;
 /// How long home gets to take a setting that has just changed.
 const SETTLE: Duration = Duration::from_millis(250);
+/// How long it gets to clear itself.
+const CLEARED: Duration = Duration::from_millis(600);
 
 /// The pictures of home the pages show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +97,41 @@ fn menu_order(kept: Option<&Value>) -> Vec<usize> {
 }
 
 impl Settings {
+    /// Lawnchair's Clear home screen: the pages' items go, the dock stays.
+    pub(super) fn ask_clear_home(&mut self, cx: &mut Context<Self>) {
+        self.show(
+            Dialog::Confirm {
+                title: "Clear home screen".into(),
+                consequence: "Home screen will be cleared. Do you want to continue?".into(),
+                action: "Clear",
+                confirm: Rc::new(|this, _, cx| this.clear_home(cx)),
+            },
+            cx,
+        );
+    }
+
+    /// Asks the shell, which takes the file away as it clears home.
+    fn clear_home(&mut self, cx: &mut Context<Self>) {
+        let Some(request) = folder().map(|folder| folder.join("clear")) else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let asked = std::fs::write(&request, "").is_ok();
+            cx.background_executor().timer(CLEARED).await;
+            // Not taken, it must not clear home at some later time.
+            let taken = asked && std::fs::remove_file(&request).is_err();
+            let _ = this.update(cx, |view, cx| {
+                let said = if taken {
+                    "Home screen cleared"
+                } else {
+                    "Could not clear the home screen"
+                };
+                view.note(said, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Asks for home's picture when a page that shows it opens, and again
     /// once home's settings change under it.
     pub(super) fn follow_home(&mut self, cx: &mut Context<Self>) {

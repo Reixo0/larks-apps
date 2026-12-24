@@ -1240,14 +1240,18 @@ summary: "Grid, icons, home options menu",
 content: Content::Settings(&[section("General", &[item("homescreen.newapps", "Add new apps to home screen", Kind::Toggle(true))
 .detail("Off, or with home locked, they are only in the app drawer")
 .larks("home.layout.addNewApps"),
-soon("homescreen.doubletap", "Double tap").detail("Do nothing"),
-soon_switch("homescreen.infinite", "Infinite scrolling", false).detail("Swipe to loop between the first and last pages")]),
-section("Home screen actions", &[soon("homescreen.clear", "Clear home screen")]),
-section("Style", &[soon("homescreen.textcolor", "Text color").detail("System"),
-soon("homescreen.closing", "App closing animation").detail("Default")]),
+item("homescreen.doubletap", "Double tap", Kind::Choice(&["Do nothing", "Sleep", "Open Recents", "Open notification panel", "Open Quick Settings", "Open app drawer", "Open app search"], 0))
+.from(Source::Numbers("home.layout.doubleTap", &[0, 1, 2, 3, 4, 5, 6])),
+item("homescreen.infinite", "Infinite scrolling", Kind::Toggle(false)).detail("Swipe to loop between the first and last pages")
+.larks("home.layout.infiniteScroll")]),
+section("Home screen actions", &[item("homescreen.clear", "Clear home screen", Kind::Opens).from(Source::Own)]),
+section("Style", &[item("homescreen.textcolor", "Text color", Kind::Choice(&["Managed by Larks", "Light", "Dark"], 0))
+.from(Source::Numbers("home.layout.textColor", &[0, 1, 2])),
+soon("homescreen.closing", "App closing animation").detail("None")]),
 section("Wallpaper", &[soon_switch("homescreen.scroll", "Scroll wallpaper", false),
 soon_switch("homescreen.zoom", "Wallpaper depth effect", false).detail("Zoom in and out of the wallpaper when transitioning between areas of the launcher"),
-soon_switch("homescreen.shadow", "Top shadow", false)]),
+item("homescreen.shadow", "Top shadow", Kind::Toggle(false))
+.larks("home.layout.topShadow")]),
 section("Layout", &[item("homescreen.grid", "Home screen grid", Kind::Opens).from(Source::Own),
 item("homescreen.sides", "Horizontal padding", Kind::Slider(0.5000))
 .from(Source::Range("home.layout.sideFactor", 0.0, 2.0)),
@@ -1256,8 +1260,11 @@ item("homescreen.vertical", "Vertical padding", Kind::Slider(0.5000))
 item("homescreen.lock", "Lock home screen", Kind::Toggle(false)).detail("Prevent changes to the home screen layout")
 .larks("home.locked")]),
 section("Pop-up menu", &[item("homescreen.popup", "Edit pop-up menu items", Kind::Opens)]),
-section("Status bar", &[soon_switch("homescreen.statusbar", "Show status bar", true),
-soon_switch("homescreen.darkstatusbar", "Dark status bar", false)]),
+section("Status bar", &[item("homescreen.statusbar", "Show status bar", Kind::Toggle(true))
+.larks("home.layout.statusBar"),
+item("homescreen.darkstatusbar", "Dark status bar", Kind::Toggle(false))
+.larks("home.layout.darkStatusBar")
+.only("homescreen.statusbar", &[1])]),
 section("Icons", &[item("homescreen.iconsize", "Icon size", Kind::Slider(0.5))
 .from(Source::Range("home.iconSizeFactor", 0.5, 1.5)),
 item("homescreen.labels", "Show labels", Kind::Toggle(true))
@@ -1267,8 +1274,10 @@ item("homescreen.labelsize", "Label size", Kind::Slider(0.5))
 .only("homescreen.labels", &[1])]),
 section("Widgets", &[soon_switch("homescreen.rounded", "Rounded corners", true),
 soon_switch("homescreen.overlap", "Allow overlap", false),
-soon_switch("homescreen.unconstrained", "Remove size constraints", false).detail("Remove the minimum and maximum size restrictions of widgets"),
-soon_switch("homescreen.forceresize", "Enforce widget resizing", false).detail("Allow resizing of widgets that are constrained to a specific size"),
+item("homescreen.unconstrained", "Remove size constraints", Kind::Toggle(false)).detail("Remove the minimum and maximum size restrictions of widgets")
+.larks("home.layout.widgetAnySize"),
+item("homescreen.forceresize", "Enforce widget resizing", Kind::Toggle(false)).detail("Allow resizing of widgets that are constrained to a specific size")
+.larks("home.layout.widgetForceResize"),
 item("homescreen.widgetpadding", "Widget padding", Kind::Slider(0.5000))
 .from(Source::Range("home.layout.widgetPaddingFactor", 0.0, 2.0))])]),
 },
