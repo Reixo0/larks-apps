@@ -294,6 +294,7 @@ impl Settings {
             // Its switch is on the row.
             "display.adaptive" => Some("".into()),
             "display.timeout" => Some(self.timeout_shown()),
+            "display.width" => self.smallest_width().map(|width| format!("{width} dp").into()),
             "display.rate" | "display.rate.peak" => Some(self.rate_shown()),
             "display.rate.minimum" => Some(self.minimum_rate_shown()),
             "display.contrast" => Some(self.shown(catalog::find("display.contrast.level")?)),

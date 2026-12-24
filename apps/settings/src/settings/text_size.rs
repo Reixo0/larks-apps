@@ -1,7 +1,7 @@
 //! Display size and text, and the picture on Extra dim: how large and heavy
 //! text is, how large everything is, and a preview of both.
 
-use gpui::{Context, Div, FontWeight, div, prelude::*};
+use gpui::{Context, Div, Focusable, FontWeight, Window, div, prelude::*};
 use larks_look_gpui::{Icon, dp, icon, say, solid, sp, weight};
 use std::rc::Rc;
 
@@ -18,6 +18,26 @@ const APPS: [&str; 5] = ["Calls", "Messages", "Camera", "Settings", "Sensors"];
 /// The panel's scale at Android's default display size.
 const DEFAULT_SIZE: usize = 2;
 const DEFAULT_ANDROID_SIZE: usize = 1;
+/// The panel's shorter side in Android's dp at the default size: 1216 px at
+/// 468 dpi.
+const DEFAULT_WIDTH: f64 = 1216. * 160. / 468.;
+/// What a smallest width may be. Android's own least, and the most that is
+/// still a phone's: the ends of the Display size slider.
+const WIDTHS: (f64, f64) = (320., 594.);
+
+/// The smallest width in dp at a panel scale.
+fn width_at(scale: f64) -> u32 {
+    (DEFAULT_WIDTH * DISPLAY_SCALES[DEFAULT_SIZE] / scale + 1e-6) as u32
+}
+
+/// The panel scale, in the 120ths Larks keeps, whose smallest width is the
+/// nearest to the `typed` one.
+fn scale_for(typed: &str) -> Option<f64> {
+    let width = typed.trim().parse::<f64>().ok().filter(|width| width.is_finite())?;
+    let width = width.clamp(WIDTHS.0, WIDTHS.1);
+    let scale = DEFAULT_WIDTH * DISPLAY_SCALES[DEFAULT_SIZE] / width;
+    Some((scale * 120.).round() / 120.)
+}
 
 fn nearest_android_size(dpi: f64) -> usize {
     let away = |size: &usize| (f64::from(size_dpi(*size)) - dpi).abs();
@@ -34,11 +54,34 @@ impl Settings {
         (0..DISPLAY_SCALES.len()).min_by(|a, b| away(a).total_cmp(&away(b)))
     }
 
-    /// Draws Larks and Linux apps at the size `option`; Android's apps keep
+    /// The panel's shorter side in dp.
+    pub(super) fn smallest_width(&self) -> Option<u32> {
+        Some(width_at(self.larks.output.as_ref()?.scale))
+    }
+
+    pub(super) fn ask_width(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(width) = self.smallest_width() else {
+            return;
+        };
+        self.width_field
+            .update(cx, |input, cx| input.set_text(width.to_string(), cx));
+        self.show(Dialog::Width, cx);
+        window.focus(&self.width_field.focus_handle(cx), cx);
+    }
+
+    pub(super) fn submit_width(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scale) = scale_for(self.width_field.read(cx).text()) else {
+            return;
+        };
+        self.dismiss(window, cx);
+        self.set_display_scale(scale, cx);
+    }
+
+    /// Draws Larks and Linux apps at another scale; Android's apps keep
     /// theirs. Larks takes one change at a time and refuses another until it
     /// is confirmed, so a size picked meanwhile waits, and only the last.
-    pub(super) fn set_display_size(&mut self, option: usize, cx: &mut Context<Self>) {
-        self.size_wanted = Some(option);
+    pub(super) fn set_display_scale(&mut self, scale: f64, cx: &mut Context<Self>) {
+        self.size_wanted = Some(scale);
         if self.sizing {
             return;
         }
@@ -90,7 +133,7 @@ impl Settings {
     /// The size waiting to be applied: the link, the panel, its scale now and
     /// the one wanted. None when nothing waits or it is there already.
     fn next_size(&mut self) -> Option<(larks::Link, String, f64, f64)> {
-        let to = DISPLAY_SCALES[self.size_wanted.take()?];
+        let to = self.size_wanted.take()?;
         let output = self.larks.output.as_ref()?;
         ((output.scale - to).abs() >= 0.005)
             .then(|| (self.larks.link.clone(), output.name.clone(), output.scale, to))
@@ -148,7 +191,7 @@ impl Settings {
             },
             cx,
         );
-        self.set_display_size(DEFAULT_SIZE, cx);
+        self.set_display_scale(DISPLAY_SCALES[DEFAULT_SIZE], cx);
         if larksdroid::installed() {
             self.pick_android_size(DEFAULT_ANDROID_SIZE, cx);
         }
@@ -379,6 +422,22 @@ impl Settings {
 #[cfg(test)]
 mod size_tests {
     use super::*;
+
+    #[test]
+    fn a_smallest_width_and_a_scale_are_one_thing() {
+        assert_eq!(width_at(2.0), 415);
+        assert_eq!(scale_for("415"), Some(2.0));
+        // As small and as large as the slider goes, and no further.
+        assert_eq!(scale_for("100"), scale_for("320"));
+        assert_eq!(scale_for("9999"), Some(1.4));
+        assert!((scale_for("1").unwrap() - 2.6).abs() < 0.01);
+        assert_eq!(scale_for("wide"), None);
+        assert_eq!(scale_for("NaN"), None);
+        for width in 320..=594 {
+            let back = width_at(scale_for(&width.to_string()).unwrap());
+            assert!(back.abs_diff(width) <= 2, "{width} came back as {back}");
+        }
+    }
 
     #[test]
     fn a_density_reads_as_the_nearest_size() {

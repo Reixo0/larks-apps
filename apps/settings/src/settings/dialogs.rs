@@ -321,6 +321,13 @@ impl Settings {
                     .child(self.dialog_field(&self.password, true, cx))
                     .child(self.answers("Remove PIN", ready && !self.lock.busy, cx))
             }
+            Dialog::Width => {
+                let typed = !self.width_field.read(cx).text().trim().is_empty();
+                self.form(island)
+                    .child(self.dialog_title("Smallest width"))
+                    .child(self.dialog_field(&self.width_field, false, cx))
+                    .child(self.answers("OK", typed, cx))
+            }
             Dialog::Text { item } => {
                 let (title, message, action, empty_ok) = Self::text_words(item);
                 let typed = !self.text_field.read(cx).text().trim().is_empty();
@@ -761,6 +768,7 @@ impl Settings {
             }
             Dialog::Clock { date, .. } => self.set_clock(date, window, cx),
             Dialog::Daily { item, .. } => self.set_daily(item, window, cx),
+            Dialog::Width => self.submit_width(window, cx),
             Dialog::Text { item } => self.submit_text(item, window, cx),
             Dialog::HotspotSsid => self.submit_hotspot_ssid(window, cx),
             Dialog::HotspotPassword => self.submit_hotspot_password(window, cx),

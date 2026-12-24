@@ -1153,7 +1153,7 @@ section("Appearance", &[item("display.dark", "Dark theme", Kind::Opens).from(Sou
 item("display.size", "Display size and text", Kind::Opens).detail("Font size, display size, bold text, outline text"),
 link("display.navigation", "Navigation mode", "navigation").detail("Gesture navigation"),
 item("display.saver", "Screen saver", Kind::Opens).from(Source::Own),
-soon("display.width", "Smallest width")]),
+item("display.width", "Smallest width", Kind::Opens).from(Source::Own)]),
 section("Color", &[item("display.livedisplay", "LiveDisplay", Kind::Opens).detail("Optimize your screen based on time of day and ambient conditions to improve readability and reduce eyestrain"),
 item("display.nightlight", "Night Light", Kind::Opens)
 .from(Source::Own),

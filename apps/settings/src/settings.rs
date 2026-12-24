@@ -438,6 +438,9 @@ enum Dialog {
         old: live_display::Calibration,
         now: live_display::Calibration,
     },
+    /// The panel's shorter side in dp, typed as Android's DensityPreference
+    /// takes it.
+    Width,
     /// The panel's brightness, over the top of the page as Android has it.
     Brightness,
     /// EvolutionX's clock background chips, each shown with the time on
@@ -766,7 +769,7 @@ pub struct Settings {
     /// The home grid picked but not applied yet: a row and its option.
     grid: Vec<(&'static str, usize)>,
     /// The display size picked last, while an earlier one is being applied.
-    size_wanted: Option<usize>,
+    size_wanted: Option<f64>,
     sizing: bool,
     /// Which of the text previews shows.
     text_preview: usize,
@@ -811,6 +814,8 @@ pub struct Settings {
     hex_field: Entity<TextInput>,
     /// A text setting's field (the custom carrier label, a date format).
     text_field: Entity<TextInput>,
+    /// The smallest width, on the number keys.
+    width_field: Entity<TextInput>,
     /// What to look for on Wallhaven.
     wallhaven_field: Entity<TextInput>,
     /// Add keyboard's search field.
@@ -921,6 +926,11 @@ impl Settings {
         let finger_field = cx.new(|cx| TextInput::new("Fingerprint name", &look, 1, cx));
         let clock_field = cx.new(|cx| TextInput::new("", &look, 1, cx));
         let text_field = cx.new(|cx| TextInput::new("", &look, 1, cx));
+        let width_field = cx.new(|cx| {
+            let mut field = TextInput::new("", &look, 1, cx);
+            field.set_digits();
+            field
+        });
         let hex_field = cx.new(|cx| TextInput::new("#ff000000", &look, 1, cx));
         let wallhaven_field = cx.new(|cx| TextInput::new("Search Wallhaven", &look, 1, cx));
         let language_search = cx.new(|cx| TextInput::new("Search language", &look, 1, cx));
@@ -994,6 +1004,10 @@ impl Settings {
                 this.submit_dialog(window, cx)
             }),
             cx.observe(&text_field, |_, _, cx| cx.notify()),
+            cx.observe(&width_field, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&width_field, window, |this, _, _: &Submitted, window, cx| {
+                this.submit_width(window, cx)
+            }),
             cx.subscribe_in(&text_field, window, |this, _, _: &Submitted, window, cx| {
                 this.submit_dialog(window, cx)
             }),
@@ -1114,6 +1128,7 @@ impl Settings {
             clock_field,
             hex_field,
             text_field,
+            width_field,
             wallhaven_field,
             language_search,
             app_search,
@@ -1233,6 +1248,7 @@ impl Settings {
             &self.clock_field,
             &self.hex_field,
             &self.text_field,
+            &self.width_field,
             &self.wallhaven_field,
             &self.language_search,
             &self.app_search,

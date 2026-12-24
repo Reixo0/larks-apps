@@ -341,7 +341,7 @@ impl Settings {
             self.grid.retain(|(key, _)| *key != item.key);
             self.grid.push((item.key, option));
             if done {
-                self.set_display_size(option, cx);
+                self.set_display_scale(catalog::DISPLAY_SCALES[option], cx);
             }
             return cx.notify();
         }
@@ -572,6 +572,7 @@ impl Settings {
                 self.ask_pin_page(PinGoal::Change, window, cx)
             }
             Kind::Opens if item.key == "statusbar.customcarrier" => self.ask_text(item, window, cx),
+            Kind::Opens if item.key == "display.width" => self.ask_width(window, cx),
             Kind::Opens if item.key == "statusbar.logo.image" => {
                 self.open(Screen::LogoFiles, window, cx)
             }
