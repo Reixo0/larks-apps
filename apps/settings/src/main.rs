@@ -8,6 +8,7 @@ mod larks;
 mod diagnostics;
 mod larksdroid;
 mod fingerprint;
+mod firefox;
 mod haptics;
 mod instance;
 mod keyboard;

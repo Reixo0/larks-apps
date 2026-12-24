@@ -18,7 +18,7 @@ use super::page::FAINT;
 use super::parts::{ROW_FOOT, ROW_GAP, ROW_HEIGHT, ROW_PAD};
 use super::{Dialog, Layer, Screen, Settings};
 use crate::catalog::{self, Item, Section};
-use crate::{about, apps, clock, language, larks, larksdroid, recents, sizes};
+use crate::{about, apps, clock, firefox, language, larks, larksdroid, recents, sizes};
 
 /// An app's icon in the installed apps, in dp.
 pub(super) const APP_ICON: f32 = 36.0;
@@ -105,6 +105,7 @@ impl Settings {
         match item.key {
             "time.auto" => self.clock.as_ref().is_some_and(|clock| clock.network),
             "android.run" => self.installed.larksdroid,
+            "apps.firefox" => !firefox::plain(),
             "display.rotation.use" => {
                 self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
             }
@@ -134,6 +135,13 @@ impl Settings {
 
     pub(super) fn own_flip(&mut self, item: &'static Item, cx: &mut Context<Self>) {
         match item.key {
+            "apps.firefox" => {
+                if let Err(error) = firefox::set_plain(!firefox::plain()) {
+                    log::warn!("Firefox's layout: {error}");
+                    self.note(tr("Could not save the setting"), cx);
+                }
+                cx.notify();
+            }
             "themes.monet.wallpaper" => {
                 let source = if self.own_on(item) {
                     "custom"
@@ -404,7 +412,12 @@ impl Settings {
             "display.rate.minimum" => self.choose_minimum_rate(cx),
             "display.rate.peak" => self.choose_rate(cx),
             "general.accent" => self.open_aside(Screen::Colors, window, cx),
-            "time.zone" if self.clock.is_some() => self.open(Screen::Zones, window, cx),
+            "time.zone" if self.clock.is_some() => {
+                // Read again each time: summer time may have come meanwhile.
+                self.zones = clock::zones();
+                self.zone_search.update(cx, |search, cx| search.clear(cx));
+                self.open(Screen::Zones, window, cx)
+            }
             "time.zone" => self.note(tr("The clock does not answer"), cx),
             "time.date" => self.ask_clock(true, None, window, cx),
             "time.time" => self.ask_clock(false, None, window, cx),
@@ -542,36 +555,50 @@ impl Settings {
         .detach();
     }
 
-    /// The time zones to pick from, the phone's marked; one not among them
-    /// comes first.
+    /// Every time zone by city, with a search field; the phone's comes
+    /// first, marked, while nothing is searched.
     pub(super) fn zones_screen(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
         let Some(state) = &self.clock else {
             return Vec::new();
         };
-        let current = state.zone.clone();
-        let mut zones: Vec<&str> = Vec::new();
-        if !clock::ZONES.iter().any(|(_, zone)| *zone == current) {
-            zones.push(&current);
+        let current = &state.zone;
+        let wanted = self.zone_search.read(cx).text().to_owned();
+        let zones = clock::found(&self.zones, &wanted);
+        let mut parts = vec![div().w_full().flex().pb(dp(8.)).child(self.field(
+            icon(Icon::Search, dp(22.), solid(self.look.palette.secondary)),
+            &self.zone_search,
+        ))];
+        let mut row = |zone: &clock::Zone, ends| {
+            let picked = zone.id == *current;
+            let id = zone.id.clone();
+            let detail = match zone.country.is_empty() {
+                true => zone.offset_text(),
+                false => format!("{} · {}", zone.country, zone.offset_text()),
+            };
+            let row = self
+                .row(
+                    SharedString::from(id.clone()),
+                    None,
+                    tr_city(&zone.id),
+                    Some(larks_look_gpui::say(detail)),
+                    ends,
+                )
+                .child(self.radio(picked));
+            self.live(row, layer.live() && !picked, cx, move |this, window, cx| {
+                this.pick_zone(id.clone(), window, cx)
+            })
+        };
+        if wanted.trim().is_empty() {
+            let mine = self.zones.iter().find(|zone| zone.id == *current).cloned();
+            // One the table leaves out, such as a fixed offset.
+            let mine = mine.unwrap_or_else(|| clock::Zone::named(current));
+            parts.push(self.rows_island([mine].iter(), &mut row));
         }
-        zones.extend(clock::ZONES.iter().map(|(_, zone)| *zone));
-        let rows = zones.into_iter().map(|zone| zone.to_owned());
-        vec![
-            self.rows_island(rows.collect::<Vec<_>>().into_iter(), |zone, ends| {
-                let picked = zone == current;
-                let row = self
-                    .row(
-                        SharedString::from(zone.clone()),
-                        None,
-                        tr_city(&zone),
-                        Some(zone.clone().into()),
-                        ends,
-                    )
-                    .child(self.radio(picked));
-                self.live(row, layer.live() && !picked, cx, move |this, window, cx| {
-                    this.pick_zone(zone.clone(), window, cx)
-                })
-            }),
-        ]
+        match zones.is_empty() {
+            true => parts.push(self.note_line(tr("No time zones"))),
+            false => parts.push(self.rows_island(zones.into_iter(), &mut row)),
+        }
+        parts
     }
 
     fn pick_zone(&mut self, zone: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -1023,10 +1050,8 @@ pub(super) fn set_listed(document: &mut Value, key: &str, id: &str, on: bool) {
 
 /// A zone's city in the app's language.
 fn tr_city(zone: &str) -> String {
-    match clock::ZONES.iter().find(|(_, each)| *each == zone) {
-        Some((city, _)) => tr(city).to_owned(),
-        None => clock::city(zone),
-    }
+    let city = clock::city(zone);
+    words::translate(&city).map_or(city, str::to_owned)
 }
 
 #[cfg(test)]

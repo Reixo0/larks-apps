@@ -986,6 +986,7 @@ link("apps.games", "Game space", "gamemode").detail("Enhance your gaming experie
 soon("apps.screentime", "Screen time").detail("How long each app is on the screen"),
 soon("apps.backup", "Local app backup and restore").detail("Save APKs and app data as normal tar archives in internal storage"),
 soon("apps.sidebar", "Sidebar").detail("Quickly open apps in a floating window"),
+item("apps.firefox", "Firefox phone layout", Kind::Toggle(true)).from(Source::Own).detail("Address bar at the bottom and larger menus. Changes when Firefox next starts"),
 soon("apps.unused", "Unused apps"),
 soon("apps.battery", "App battery usage").detail("Set battery usage for apps"),
 soon("apps.special", "Special app access")])]),

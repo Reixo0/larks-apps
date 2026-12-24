@@ -142,7 +142,7 @@ enum Screen {
     VpnQr,
     /// The fingers that unlock the phone.
     Fingers,
-    /// The time zones to pick from.
+    /// The time zones to pick from, with a search field.
     Zones,
     /// One Android app, by its package.
     AndroidApp {
@@ -834,6 +834,9 @@ pub struct Settings {
     /// Add keyboard's search field.
     language_search: Entity<TextInput>,
     app_search: Entity<TextInput>,
+    zone_search: Entity<TextInput>,
+    /// The time zones to pick from, as last read.
+    zones: Vec<clock::Zone>,
     /// The App notifications page's list, and whether its menu is open.
     app_posts: posts::Posts,
     app_filter: posts::Filter,
@@ -952,6 +955,7 @@ impl Settings {
         let wallhaven_field = cx.new(|cx| TextInput::new("Search Wallhaven", &look, 1, cx));
         let language_search = cx.new(|cx| TextInput::new("Search language", &look, 1, cx));
         let app_search = cx.new(|cx| TextInput::new("Search apps", &look, 1, cx));
+        let zone_search = cx.new(|cx| TextInput::new("Search cities and countries", &look, 1, cx));
         let pin = cx.new(|cx| {
             let mut input = TextInput::new("PIN", &look, 1, cx);
             input.set_secret(true, cx);
@@ -981,6 +985,7 @@ impl Settings {
             cx.observe(&pin, |_, _, cx| cx.notify()),
             cx.observe(&language_search, |_, _, cx| cx.notify()),
             cx.observe(&app_search, |_, _, cx| cx.notify()),
+            cx.observe(&zone_search, |_, _, cx| cx.notify()),
             cx.observe(&current_pin, |_, _, cx| cx.notify()),
             cx.observe(&new_pin, |_, _, cx| cx.notify()),
             cx.observe(&pin_again, |_, _, cx| cx.notify()),
@@ -1150,6 +1155,8 @@ impl Settings {
             wallhaven_field,
             language_search,
             app_search,
+            zone_search,
+            zones: Vec::new(),
             app_posts: posts::Posts::new(),
             app_filter: posts::Filter::default(),
             app_filter_open: false,
@@ -1273,6 +1280,7 @@ impl Settings {
             &self.wallhaven_field,
             &self.language_search,
             &self.app_search,
+            &self.zone_search,
         ]
         .into_iter()
         .chain(&self.ip_fields)

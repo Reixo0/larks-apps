@@ -12,40 +12,112 @@ use zbus::zvariant::OwnedValue;
 const NAME: &str = "org.freedesktop.timedate1";
 const PATH: &str = "/org/freedesktop/timedate1";
 
-/// The time zones to pick from, by a city in each, west to east.
-pub const ZONES: [(&str, &str); 31] = [
-    ("Honolulu", "Pacific/Honolulu"),
-    ("Anchorage", "America/Anchorage"),
-    ("Los Angeles", "America/Los_Angeles"),
-    ("Denver", "America/Denver"),
-    ("Chicago", "America/Chicago"),
-    ("New York", "America/New_York"),
-    ("São Paulo", "America/Sao_Paulo"),
-    ("UTC", "UTC"),
-    ("London", "Europe/London"),
-    ("Lisbon", "Europe/Lisbon"),
-    ("Paris", "Europe/Paris"),
-    ("Berlin", "Europe/Berlin"),
-    ("Rome", "Europe/Rome"),
-    ("Madrid", "Europe/Madrid"),
-    ("Athens", "Europe/Athens"),
-    ("Istanbul", "Europe/Istanbul"),
-    ("Moscow", "Europe/Moscow"),
-    ("Cairo", "Africa/Cairo"),
-    ("Johannesburg", "Africa/Johannesburg"),
-    ("Dubai", "Asia/Dubai"),
-    ("Karachi", "Asia/Karachi"),
-    ("Kolkata", "Asia/Kolkata"),
-    ("Bangkok", "Asia/Bangkok"),
-    ("Singapore", "Asia/Singapore"),
-    ("Shanghai", "Asia/Shanghai"),
-    ("Hong Kong", "Asia/Hong_Kong"),
-    ("Taipei", "Asia/Taipei"),
-    ("Seoul", "Asia/Seoul"),
-    ("Tokyo", "Asia/Tokyo"),
-    ("Sydney", "Australia/Sydney"),
-    ("Auckland", "Pacific/Auckland"),
-];
+/// Where the tz database is.
+const DATABASE: &str = "/usr/share/zoneinfo";
+
+/// A time zone to pick.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zone {
+    /// As the tz database names it: "Europe/Rome".
+    pub id: String,
+    pub city: String,
+    /// Empty for UTC.
+    pub country: String,
+    /// Seconds east of UTC, now.
+    pub offset: i32,
+}
+
+impl Zone {
+    /// The zone `id`, whatever the table says of it.
+    pub fn named(id: &str) -> Self {
+        Zone {
+            id: id.to_owned(),
+            city: city(id),
+            country: String::new(),
+            offset: offset(id).unwrap_or_default(),
+        }
+    }
+
+    /// "GMT+05:30".
+    pub fn offset_text(&self) -> String {
+        let minutes = self.offset.abs() / 60;
+        let sign = if self.offset < 0 { '-' } else { '+' };
+        format!("GMT{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+    }
+
+    /// Whether `wanted`, in lower case and without accents, is in its names
+    /// or its offset.
+    fn is(&self, wanted: &str) -> bool {
+        [&self.city, &self.country, &self.id, &self.offset_text()]
+            .iter()
+            .any(|name| plain(name).contains(wanted))
+    }
+}
+
+/// `text` as it is searched: lower case, no accents, spaces for underscores.
+fn plain(text: &str) -> String {
+    text.trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            '_' => ' ',
+            c => c,
+        })
+        .collect()
+}
+
+/// Every zone of the tz database people live in, by city, with UTC.
+pub fn zones() -> Vec<Zone> {
+    let read = |name: &str| std::fs::read_to_string(format!("{DATABASE}/{name}")).unwrap_or_default();
+    let mut zones = listed(&read("zone.tab"), &read("iso3166.tab"), offset);
+    zones.push(Zone { id: "UTC".into(), city: "UTC".into(), country: String::new(), offset: 0 });
+    zones.sort_by_cached_key(|zone| plain(&zone.city));
+    zones
+}
+
+/// The zones of a `zone.tab`, with the countries' names from `iso3166.tab`.
+fn listed(zones: &str, countries: &str, offset: impl Fn(&str) -> Option<i32>) -> Vec<Zone> {
+    let country = |code: &str| {
+        countries
+            .lines()
+            .find_map(|line| line.strip_prefix(code)?.strip_prefix('\t'))
+            .unwrap_or(code)
+            .to_owned()
+    };
+    zones
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut columns = line.split('\t');
+            let (code, id) = (columns.next()?, columns.nth(1)?);
+            Some(Zone {
+                id: id.to_owned(),
+                city: city(id),
+                country: country(code),
+                offset: offset(id)?,
+            })
+        })
+        .collect()
+}
+
+/// Seconds east of UTC in `zone` now, summer time and all.
+fn offset(zone: &str) -> Option<i32> {
+    let zone = jiff::tz::TimeZone::get(zone).ok()?;
+    Some(zone.to_offset(jiff::Timestamp::now()).seconds())
+}
+
+/// The zones `typed` finds, all of them when it says nothing.
+pub fn found<'a>(zones: &'a [Zone], typed: &str) -> Vec<&'a Zone> {
+    let wanted = plain(typed);
+    zones.iter().filter(|zone| zone.is(&wanted)).collect()
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct State {
@@ -57,11 +129,11 @@ pub struct State {
     pub can_network: bool,
 }
 
-/// A zone's city, when it is one to pick from; else its last part.
+/// A zone's city: its last part, as people write it.
 pub fn city(zone: &str) -> String {
-    match ZONES.iter().find(|(_, each)| *each == zone) {
-        Some((city, _)) => (*city).to_owned(),
-        None => zone.rsplit('/').next().unwrap_or(zone).replace('_', " "),
+    match zone {
+        "America/Sao_Paulo" => "São Paulo".to_owned(),
+        _ => zone.rsplit('/').next().unwrap_or(zone).replace('_', " "),
     }
 }
 
@@ -257,6 +329,38 @@ pub fn time_text(tm: &libc::tm, twenty_four: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_and_finds_zones() {
+        let table = "# comment\nIN\t+2232+08822\tAsia/Kolkata\nBR\t-2332-04637\tAmerica/Sao_Paulo\tBrazil (southeast)\nXX\t+00\tNo/Where\n";
+        let zones = listed(table, "BR\tBrazil\nIN\tIndia\n", |id| match id {
+            "Asia/Kolkata" => Some(19_800),
+            "America/Sao_Paulo" => Some(-10_800),
+            _ => None,
+        });
+        assert_eq!(zones.len(), 2);
+        assert_eq!(zones[0].country, "India");
+        assert_eq!(zones[0].offset_text(), "GMT+05:30");
+        assert_eq!(zones[1].offset_text(), "GMT-03:00");
+        let ids = |typed| found(&zones, typed).iter().map(|zone| zone.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids("sao p"), ["America/Sao_Paulo"]);
+        assert_eq!(ids(" INDIA "), ["Asia/Kolkata"]);
+        assert_eq!(ids("+05:30"), ["Asia/Kolkata"]);
+        assert_eq!(ids("").len(), 2);
+        assert!(ids("zzz").is_empty());
+    }
+
+    #[test]
+    fn reads_the_systems_zones() {
+        let zones = zones();
+        if zones.len() == 1 {
+            return; // No tz database here.
+        }
+        assert!(zones.len() > 400);
+        for id in ["Asia/Kathmandu", "America/Bogota", "Africa/Lagos", "Europe/Oslo", "UTC"] {
+            assert!(zones.iter().any(|zone| zone.id == id), "{id}");
+        }
+    }
 
     #[test]
     fn reads_typed_times() {

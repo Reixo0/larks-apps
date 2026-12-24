@@ -14,6 +14,8 @@ larks-look = { path = "../../libraries/larks-look" }
 larks-text-prediction = { path = "../../../larks/compositor/text-prediction" }
 larks-look-gpui = { path = "../../libraries/larks-look-gpui" }
 futures-lite = "2.6"
+# The time zones' offsets.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-zoneinfo"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
 log = "0.4"

@@ -4627,6 +4627,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "image",
+ "jiff",
  "larks-look",
  "larks-look-gpui",
  "larks-text-prediction",
