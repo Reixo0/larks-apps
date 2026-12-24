@@ -18,7 +18,7 @@ use gpui::{
 };
 
 use super::parts::{Face, Fill, ICON, ROW_AVATAR, ROW_PAD, Segment, place};
-use super::{Calls, Entry, Found, HISTORY, Held, Layer, Screen, Who};
+use super::{Calls, Confirm, Entry, Found, HISTORY, Held, Layer, Overlay, Screen, Who};
 use crate::data::{self, Direction};
 
 /// A favourite's avatar, in dp.
@@ -27,14 +27,15 @@ const FAVOURITE_AVATAR: f32 = 54.0;
 const LARGE_AVATAR: f32 = 88.0;
 
 impl Calls {
-    /// What the contacts list holds: the favourites, when there are any,
-    /// then everyone by name.
+    /// What the contacts list holds: how to add to it, the favourites, when
+    /// there are any, then everyone by name. Nothing when there is no one.
     pub(super) fn contact_entries(&self) -> Vec<Entry> {
         let count = self.people.all().len();
         let favourites = (0..count).any(|index| self.favourite(index));
-        favourites
-            .then_some(Entry::Favourites)
+        (count > 0)
+            .then_some(Entry::Add)
             .into_iter()
+            .chain(favourites.then_some(Entry::Favourites))
             .chain((0..count).map(Entry::Contact))
             .collect()
     }
@@ -54,9 +55,10 @@ impl Calls {
             let island = self.state_island(
                 Icon::Person,
                 tr("No contacts"),
-                tr("Contacts are read from the vCard files in ~/.local/share/contacts."),
+                tr("Add someone, or import the contacts of another phone or account from a vCard file (.vcf)."),
                 None,
             );
+            let island = island.child(self.add_buttons(layer, cx));
             return div()
                 .px(px(INSET))
                 .pt(px(content_top()))
@@ -76,10 +78,16 @@ impl Calls {
                 let motion =
                     |lifted| this.item_motion(layer, ix.saturating_sub(first), lifted, now);
                 let (item, motion) = match entry {
+                    Entry::Add => (
+                        div().pt(px(INSET)).child(
+                            glass_group(&this.look).p(dp(4.)).child(this.add_buttons(layer, cx)),
+                        ),
+                        motion(false),
+                    ),
                     Entry::Favourites => (this.favourites_island(layer, cx), motion(false)),
                     Entry::Contact(index) => {
                         let letter = |ix: usize| match entries[ix] {
-                            Entry::Favourites => String::new(),
+                            Entry::Add | Entry::Favourites => String::new(),
                             Entry::Contact(index) => data::letter(&this.people.all()[index].name),
                         };
                         let segment = Segment::of(ix, count, letter);
@@ -103,6 +111,37 @@ impl Calls {
         )
         .size_full()
         .into_any_element()
+    }
+
+    /// New contact, and Import.
+    fn add_buttons(&self, layer: Layer, cx: &mut Context<Self>) -> Div {
+        let live = layer.live();
+        div()
+            .w_full()
+            .flex()
+            .gap(dp(4.))
+            .child(
+                self.button(
+                    "new-contact",
+                    Face::Both(Icon::Add, tr("New contact")),
+                    Fill::Control,
+                    live,
+                    cx,
+                    |this, window, cx| this.new_contact(None, window, cx),
+                )
+                .flex_1(),
+            )
+            .child(
+                self.button(
+                    "import-contacts",
+                    Face::Both(Icon::Unarchive, tr("Import")),
+                    Fill::Control,
+                    live,
+                    cx,
+                    |this, window, cx| this.choose_import(window, cx),
+                )
+                .flex_1(),
+            )
     }
 
     /// The favourites, four to a line, in one island.
@@ -230,7 +269,29 @@ impl Calls {
             Fill::Clear,
             true,
             cx,
-            move |this, _, cx| this.toggle_favourite(key.clone(), cx),
+            {
+                let key = key.clone();
+                move |this, _, cx| this.toggle_favourite(key.clone(), cx)
+            },
+        ));
+        let edited = key.clone();
+        buttons.push(self.button(
+            "edit",
+            Face::Both(Icon::Edit, tr("Edit")),
+            Fill::Clear,
+            true,
+            cx,
+            move |this, window, cx| this.edit_contact(&edited, window, cx),
+        ));
+        buttons.push(self.button(
+            "delete",
+            Face::Both(Icon::Delete, tr("Delete")),
+            Fill::Danger,
+            true,
+            cx,
+            move |this, _, cx| {
+                this.show(Overlay::Confirm(Confirm::DeleteContact(key.clone())), cx)
+            },
         ));
         self.action_group(now, buttons)
     }
@@ -471,7 +532,7 @@ impl Calls {
         self.segment(segment, label, None, None, row)
     }
 
-    /// A detail screen's top group: Back, and Favourite for a contact.
+    /// A detail screen's top group: Back, and Edit and Favourite for a contact.
     pub(super) fn person_top(&self, who: &Who, layer: Layer, cx: &mut Context<Self>) -> Div {
         let star = self.contact_of(who).map(|index| {
             let key = self.people.key(index).to_owned();
@@ -489,7 +550,18 @@ impl Calls {
                 move |this, _, cx| this.toggle_favourite(key.clone(), cx),
             )
         });
-        self.titled_top("", layer, cx).children(star)
+        let edit = self.contact_of(who).map(|index| {
+            let key = self.people.key(index).to_owned();
+            self.button(
+                "edit",
+                Face::Icon(Icon::Edit),
+                Fill::Clear,
+                layer.live(),
+                cx,
+                move |this, window, cx| this.edit_contact(&key, window, cx),
+            )
+        });
+        self.titled_top("", layer, cx).children(edit).children(star)
     }
 
     /// The detail of a contact, or of a number no one has: who, the commands
@@ -525,6 +597,7 @@ impl Calls {
                 let number = self.number_of(who);
                 parts.push(self.commands(number, Some(index), live, cx));
                 parts.push(self.numbers(index, live, cx));
+                parts.extend(self.about(index, live, cx));
             }
             (Who::Number(number), _) => {
                 parts.push(self.name_island(
@@ -534,6 +607,18 @@ impl Calls {
                     vec![self.secondary(tr("Not in your contacts"))],
                 ));
                 parts.push(self.commands(Some(number.clone()), None, live, cx));
+                if !number.is_empty() {
+                    let new = number.clone();
+                    parts.push(self.lone_row(
+                        "add-contact",
+                        Icon::Add,
+                        tr("New contact"),
+                        self.look.palette.foreground,
+                        live,
+                        cx,
+                        move |this, window, cx| this.new_contact(Some(new.clone()), window, cx),
+                    ));
+                }
             }
         }
         if !history.is_empty() {
@@ -581,6 +666,20 @@ impl Calls {
             }
             parts.push(calls.pb(dp(6.)));
         }
+        if let Some(index) = contact {
+            let key = self.people.key(index).to_owned();
+            parts.push(self.lone_row(
+                "delete-contact",
+                Icon::Delete,
+                tr("Delete contact"),
+                self.look.palette.error,
+                live,
+                cx,
+                move |this, _, cx| {
+                    this.show(Overlay::Confirm(Confirm::DeleteContact(key.clone())), cx)
+                },
+            ));
+        }
         div()
             .id("person")
             .size_full()
@@ -598,6 +697,98 @@ impl Calls {
                     .map(|(ix, part)| place(part, self.item_motion(layer, ix, false, now))),
             )
             .into_any_element()
+    }
+
+    /// An island of one row that does something.
+    #[allow(clippy::too_many_arguments)]
+    fn lone_row(
+        &self,
+        id: &'static str,
+        glyph: Icon,
+        label: &'static str,
+        ink: u32,
+        live: bool,
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Div {
+        let row = div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(dp(12.))
+            .px(dp(ROW_PAD))
+            .min_h(dp(TOUCH))
+            .rounded(px(self.look.group_radius()))
+            .text_color(solid(ink))
+            .font_weight(weight(FontWeight::SEMIBOLD))
+            .child(icon(glyph, dp(ICON), solid(ink)))
+            .child(label);
+        let row = match live {
+            true => self.press(row, Fill::Clear).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    if this.overlay.is_some() {
+                        return this.dismiss(cx);
+                    }
+                    action(this, window, cx)
+                },
+            )),
+            false => row,
+        };
+        island(&self.look).child(row)
+    }
+
+    /// A contact's addresses, company and note, each in its island; a long
+    /// press copies one.
+    fn about(&self, index: usize, live: bool, cx: &mut Context<Self>) -> Vec<Div> {
+        let contact = &self.people.all()[index];
+        let one = |text: &str| match text.is_empty() {
+            true => Vec::new(),
+            false => vec![(text.to_owned(), None)],
+        };
+        let emails: Vec<_> = contact
+            .emails
+            .iter()
+            .map(|email| (email.address.clone(), Some(tr(email.kind.label()))))
+            .collect();
+        [
+            ("Email", emails),
+            // Its name already, when it has no other.
+            ("Company", match contact.draft.company == contact.name {
+                true => Vec::new(),
+                false => one(&contact.draft.company),
+            }),
+            ("Note", one(&contact.draft.note)),
+        ]
+        .into_iter()
+        .filter(|(_, rows)| !rows.is_empty())
+        .map(|(title, rows)| {
+            let rows = rows.into_iter().enumerate().map(|(ix, (text, detail))| {
+                let copied = text.clone();
+                let row = div()
+                    .id((title, ix))
+                    .px(dp(ROW_PAD))
+                    .py(dp(7.))
+                    .child(div().child(text))
+                    .children(detail.map(|detail| {
+                        div()
+                            .text_size(sp(12.))
+                            .text_color(solid(self.look.palette.secondary))
+                            .child(detail)
+                    }));
+                match live {
+                    true => self.long_press(row, cx, move |this, cx| {
+                        this.copy(copied.clone(), tr("Copied"), cx)
+                    }),
+                    false => row,
+                }
+            });
+            island(&self.look)
+                .child(self.island_label(tr(title)))
+                .children(rows.collect::<Vec<_>>())
+                .pb(dp(6.))
+        })
+        .collect()
     }
 
     /// An island with a name, a large avatar bare over its top edge, and

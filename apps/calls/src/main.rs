@@ -21,7 +21,8 @@ use crate::instance::{InstanceProxy, Opener, Request};
 fn main() {
     larks_look::words::register_chinese(words::CHINESE);
     // `calls <number>` opens the keypad with the number on it.
-    let number = std::env::args().nth(1);
+    // `calls <file>` offers to take in the contacts of a vCard file.
+    let number = std::env::args().nth(1).map(named);
     let (opener, opens) = async_channel::unbounded();
     // The bus name is held for as long as this connection lives.
     let bus = match future::block_on(claim(opener)) {
@@ -114,6 +115,16 @@ fn main() {
             })
             .detach();
         });
+}
+
+/// A file as its whole path, which another Calls can open too; anything else
+/// as it is.
+fn named(argument: String) -> String {
+    let path = std::path::Path::new(&argument);
+    match std::path::absolute(path) {
+        Ok(whole) if path.is_file() => whole.to_string_lossy().into_owned(),
+        _ => argument,
+    }
 }
 
 /// Serves `Opener` and takes Calls' bus name, or fails with NameTaken while

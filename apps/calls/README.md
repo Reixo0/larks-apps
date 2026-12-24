@@ -27,9 +27,9 @@ tabs, which slide side by side:
   row shows who, what happened and when, and calls back from its button.
   Tapping a row opens whom it was with; a long press lifts it with Call,
   Message, Copy and Delete, which asks first.
-- **Contacts**: a favourites island, then one island per initial letter with
-  the letter inside it. A long press lifts a contact with Call, Message and
-  Favourite.
+- **Contacts**: New contact and Import, a favourites island, then one island
+  per initial letter with the letter inside it. A long press lifts a contact
+  with Call, Message, Favourite, Edit and Delete.
 - **Keypad**: from the bottom, the round green Call with backspace beside it
   (a long press clears the number), the keys, each an island in a run with
   its letters under the digit (a long press on 0 types +), and the number,
@@ -48,8 +48,19 @@ that calls it.
 A contact's detail has the avatar over the name island, Call, Message and
 Share in one glass group (Share copies the name and numbers), the numbers
 with their own Message and Call (a long press copies one), and the recent
-calls. The star in the top group makes the contact a favourite. A number no
-one has gets the same screen with Copy in place of Share.
+calls; then its addresses, company and note, and Delete, which asks first.
+The star in the top group makes the contact a favourite, the pencil edits it.
+A number no one has gets the same screen with Copy in place of Share, and
+New contact.
+
+The form of a contact has its names, company, numbers and addresses, each
+with what it is for, and a note. Saving changes only the lines of its card
+that the form changed. Leaving with something typed asks first.
+
+Import asks Files for a vCard file (2.1, 3.0 or 4.0) and shows what it would
+change before it does: who is new, who gets numbers or addresses they lack,
+and how many are here already. It never overwrites what a contact has. Files
+opens a `.vcf` here too, as does `calls <file>`.
 
 The call screen has whom the call is with at the top, then Mute, Keypad,
 Speaker, Hold, Message and Details in one glass group over End. While a call

@@ -475,6 +475,18 @@ impl Calls {
                 tr("Delete"),
                 Icon::Delete,
             ),
+            Confirm::DeleteContact(_) => (
+                tr("Delete this contact?"),
+                tr("This cannot be undone."),
+                tr("Delete"),
+                Icon::Delete,
+            ),
+            Confirm::Discard => (
+                tr("Discard your changes?"),
+                tr("What you typed is not saved."),
+                tr("Discard"),
+                Icon::Delete,
+            ),
         };
         let shown = confirm.clone();
         let appear = larks_look::decelerate(lift.segment(0, motion::DIM).progress(now));
@@ -521,7 +533,7 @@ impl Calls {
                         Fill::Destructive,
                         true,
                         cx,
-                        move |this, _, cx| this.confirmed(shown.clone(), cx),
+                        move |this, window, cx| this.confirmed(shown.clone(), window, cx),
                     )),
             )
     }

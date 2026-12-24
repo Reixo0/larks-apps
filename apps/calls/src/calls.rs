@@ -6,6 +6,8 @@
 
 mod call;
 mod contacts;
+mod edit;
+mod import;
 mod keypad;
 mod parts;
 mod recents;
@@ -72,6 +74,10 @@ enum Screen {
     Contacts,
     Keypad,
     Person(Who),
+    /// The form of a contact.
+    Edit,
+    /// The contacts of a file, before they are taken in.
+    Import,
     /// The call, while there is one.
     Call,
 }
@@ -88,7 +94,7 @@ impl Screen {
             Screen::Recents => Some(0),
             Screen::Contacts => Some(1),
             Screen::Keypad => Some(2),
-            Screen::Person(_) | Screen::Call => None,
+            Screen::Person(_) | Screen::Edit | Screen::Import | Screen::Call => None,
         }
     }
 
@@ -111,6 +117,10 @@ enum Held {
 #[derive(Clone, PartialEq)]
 enum Confirm {
     DeleteCall(u64),
+    /// A contact, by key.
+    DeleteContact(String),
+    /// What was typed in a contact's form.
+    Discard,
 }
 
 /// What sits over the screen and dims the rest of it.
@@ -374,6 +384,8 @@ impl Live {
 /// An item of the contacts list, top to bottom.
 #[derive(Clone, Copy)]
 enum Entry {
+    /// New contact, and Import.
+    Add,
     Favourites,
     Contact(usize),
 }
@@ -439,6 +451,9 @@ pub struct Calls {
     recents: ListState,
     contacts: ListState,
     found: ListState,
+    /// The contact's form, and the file of contacts, as last opened.
+    edit: Option<edit::Edit>,
+    importing: Option<import::Importing>,
     /// What the contacts list and the search results hold, as of the last
     /// frame.
     entries: Vec<Entry>,
@@ -476,6 +491,14 @@ impl Calls {
         let legacy = saved.load(LEGACY_FIRST_ID);
         let log = legacy.clone();
         let next_id = FIRST_ID;
+        let (number, file) = match number {
+            Some(file) if file.starts_with('/') => (None, Some(file)),
+            number => (number, None),
+        };
+        if let Some(file) = file {
+            // Once the window is there to show them in.
+            cx.defer_in(window, |this, window, cx| this.import(file.into(), window, cx));
+        }
         let (screen, typed) = match number {
             Some(number) => (Screen::Keypad, keypad::keyable(&number)),
             None => (Screen::Recents, String::new()),
@@ -541,6 +564,8 @@ impl Calls {
             recents: ListState::new(0, ListAlignment::Top, dp(600.)),
             contacts: ListState::new(0, ListAlignment::Top, dp(600.)),
             found: ListState::new(0, ListAlignment::Top, dp(600.)),
+            edit: None,
+            importing: None,
             entries: Vec::new(),
             found_items: Vec::new(),
             _settings: cx.spawn(async move |this, cx| Self::follow_settings(this, cx).await),
@@ -588,6 +613,9 @@ impl Calls {
                 view.font = Self::font(&look, cx);
                 view.search
                     .update(cx, |search, cx| search.restyle(&look, cx));
+                if let Some(edit) = &view.edit {
+                    edit.restyle(&look, cx);
+                }
                 view.look = look;
                 cx.notify();
             });
@@ -1176,8 +1204,15 @@ impl Calls {
     }
 
     /// Shows `number` on the keypad, as asked from outside by `calls
-    /// <number>` while Calls runs.
+    /// <number>` while Calls runs; or the contacts in the file it names.
     pub fn show_number(&mut self, number: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.unsaved(cx) {
+            // What was typed is not to be lost to another app.
+            return self.note(tr("Save or discard your changes first"), cx);
+        }
+        if number.starts_with('/') {
+            return self.import(number.into(), window, cx);
+        }
         self.typed = keypad::keyable(&number);
         self.open(Screen::Keypad, window, cx);
     }
@@ -1211,6 +1246,8 @@ impl Calls {
             self.end_search(window, cx);
         } else if self.screen.tab() {
             window.remove_window();
+        } else if self.unsaved(cx) {
+            self.ask_discard(cx);
         } else {
             self.go_back(window, cx);
         }
@@ -1257,10 +1294,12 @@ impl Calls {
         }
     }
 
-    fn confirmed(&mut self, confirm: Confirm, cx: &mut Context<Self>) {
+    fn confirmed(&mut self, confirm: Confirm, window: &mut Window, cx: &mut Context<Self>) {
         self.overlay = None;
         match confirm {
             Confirm::DeleteCall(id) => self.delete_call(id, cx),
+            Confirm::DeleteContact(key) => self.delete_contact(&key, window, cx),
+            Confirm::Discard => self.go_back(window, cx),
         }
         cx.notify();
     }
@@ -1399,6 +1438,8 @@ impl Calls {
             Screen::Contacts => self.contacts_list(layer, now, cx),
             Screen::Keypad => div().into_any_element(),
             Screen::Person(who) => self.person(who, layer, now, cx),
+            Screen::Edit => self.edit_screen(layer, now, cx),
+            Screen::Import => self.import_screen(layer, cx),
             Screen::Call => self.call_screen(layer, now),
         };
         let bottom = match layer {
@@ -1662,6 +1703,8 @@ impl Calls {
     fn top_contents(&self, screen: &Screen, layer: Layer, cx: &mut Context<Self>) -> Div {
         match screen {
             Screen::Person(who) => self.person_top(who, layer, cx),
+            Screen::Edit => self.edit_top(layer, cx),
+            Screen::Import => self.titled_top(tr("Import contacts"), layer, cx),
             Screen::Call => self.titled_top(tr("Call"), layer, cx),
             Screen::Recents | Screen::Contacts | Screen::Keypad => self.top_row(),
         }
@@ -1695,6 +1738,7 @@ impl Render for Calls {
         }
         self.take_items(cx);
         self.follow_scroll(window, cx);
+        self.reveal_field(window, cx);
         let width = f32::from(window.viewport_size().width);
         let leaving = self
             .arrival

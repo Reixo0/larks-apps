@@ -2,7 +2,8 @@
 Type=Application
 Name=Calls
 Comment=Calls and contacts for Larks phones
-Exec=/home/logix/.local/bin/calls
+Exec=/home/logix/.local/bin/calls %f
+MimeType=text/vcard;text/x-vcard;text/directory;
 Icon=org.larks.Calls
 Terminal=false
 Categories=Network;Telephony;ContactManagement;

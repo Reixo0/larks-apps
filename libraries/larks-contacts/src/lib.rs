@@ -1,10 +1,13 @@
-//! The phone's contacts: a folder of vCard files, `~/.local/share/contacts`,
-//! read-only here. Messages names its peers with them; a Contacts app will
-//! write them, and vdirsyncer can sync the folder with a CardDAV server.
+//! The phone's contacts: a folder of vCard files, `~/.local/share/contacts`.
+//! Messages names its peers with them, Calls shows and changes them (`store`)
+//! and takes in those of a file (`import`), and vdirsyncer can sync the folder
+//! with a CardDAV server.
 //!
 //! Numbers match as dmail files conversations, so a contact names the
 //! conversation its number lands in.
 
+mod import;
+mod store;
 mod vcard;
 mod watch;
 
@@ -12,6 +15,8 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+pub use import::Import;
+pub use store::{Place, create, remove, update};
 pub use watch::Watch;
 
 /// Numbers name the same phone when this many last digits match, as on
@@ -21,17 +26,59 @@ const MATCH_DIGITS: usize = 9;
 /// Numbers shorter than this must match whole.
 const MIN_DIGITS: usize = 7;
 
+#[derive(Clone)]
 pub struct Contact {
     /// The card's UID: the same contact in two collections has the same one.
     pub uid: Option<String>,
-    /// FN, or the parts of N when a card has no FN. Never empty.
+    /// FN, or the parts of N when a card has no FN, or the company, an address
+    /// or a number when it has neither. Never empty.
     pub name: String,
     pub phones: Vec<Phone>,
+    pub emails: Vec<Email>,
     /// The picture's file as stored: a JPEG or PNG, usually. Read from the
     /// card, or from the file its URI names.
     pub photo: Option<Vec<u8>>,
+    /// What of it can be changed.
+    pub draft: Draft,
+    /// Where its card is, when it was read from the folder.
+    pub place: Option<Place>,
 }
 
+/// What a contact's form holds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Draft {
+    pub first: String,
+    pub last: String,
+    pub company: String,
+    pub phones: Vec<(String, Kind)>,
+    pub emails: Vec<(String, Kind)>,
+    pub note: String,
+}
+
+impl Draft {
+    /// What names a contact without a name.
+    fn stand_in(&self) -> String {
+        let first = |all: &[(String, Kind)]| all.first().map(|(text, _)| text.clone());
+        Some(self.company.clone())
+            .filter(|company| !company.is_empty())
+            .or_else(|| first(&self.emails))
+            .or_else(|| first(&self.phones))
+            .unwrap_or_default()
+    }
+
+    /// Whether there is anyone to save.
+    pub fn is_empty(&self) -> bool {
+        self.first.is_empty() && self.last.is_empty() && self.stand_in().is_empty()
+    }
+}
+
+#[derive(Clone)]
+pub struct Email {
+    pub address: String,
+    pub kind: Kind,
+}
+
+#[derive(Clone)]
 pub struct Phone {
     /// As written in the card.
     pub number: String,
@@ -51,6 +98,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub const ALL: [Kind; 7] = [
+        Kind::Mobile,
+        Kind::Home,
+        Kind::Work,
+        Kind::Main,
+        Kind::Fax,
+        Kind::Pager,
+        Kind::Other,
+    ];
+
     pub fn label(self) -> &'static str {
         match self {
             Kind::Mobile => "Mobile",
@@ -93,8 +150,13 @@ impl Contacts {
         for path in cards(folder) {
             match std::fs::read(&path) {
                 Ok(bytes) => list.extend(
-                    vcard::parse(&String::from_utf8_lossy(&bytes))
-                        .into_iter()
+                    vcard::cards(&vcard::text(&bytes))
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, card)| {
+                            let place = Place { path: path.clone(), index };
+                            Some(Contact { place: Some(place), ..vcard::read(card)? })
+                        })
                         .filter(|contact| {
                             contact
                                 .uid

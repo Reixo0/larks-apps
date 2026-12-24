@@ -1,2 +1,4 @@
 [Default Applications]
 inode/directory=org.larks.Files.desktop
+text/vcard=org.larks.Calls.desktop
+text/x-vcard=org.larks.Calls.desktop

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use larks_look::Look;
 use gpui::{
+    Autocapitalize,
     App, AvailableSpace, Bounds, ClipboardItem, Context, CursorStyle, ElementId,
     ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
     KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
@@ -100,6 +101,10 @@ pub struct TextInput {
     secret: bool,
     /// Only digits are asked for: the keyboard shows its number keys.
     digits: bool,
+    /// A phone number is asked for: the keyboard shows a phone's keys.
+    phone: bool,
+    /// A name is asked for: the keyboard starts each word with a capital.
+    name: bool,
     /// A single line stands in the middle of the field.
     centered: bool,
     /// Text size and line height in place of the field's own (16 and 22
@@ -143,6 +148,8 @@ impl TextInput {
             reveal: false,
             secret: false,
             digits: false,
+            phone: false,
+            name: false,
             centered: false,
             size: None,
             blink_start: Instant::now(),
@@ -209,6 +216,16 @@ impl TextInput {
     /// Asks for digits, on the keyboard's number keys.
     pub fn set_digits(&mut self) {
         self.digits = true;
+    }
+
+    /// Asks for a phone number, on the keyboard's phone keys.
+    pub fn set_phone(&mut self) {
+        self.phone = true;
+    }
+
+    /// Asks for a name, whose words start with capitals.
+    pub fn set_name(&mut self) {
+        self.name = true;
     }
 
     /// Puts the text in the middle of the field, which has one line.
@@ -681,6 +698,11 @@ impl EntityInputHandler for TextInput {
         TextInputConfiguration {
             secret: self.secret,
             digits: self.digits,
+            phone: self.phone,
+            autocapitalize: match self.name {
+                true => Autocapitalize::Words,
+                false => Autocapitalize::None,
+            },
             ..Default::default()
         }
     }
