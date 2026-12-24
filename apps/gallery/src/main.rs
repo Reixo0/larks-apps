@@ -1,6 +1,7 @@
 //! Gallery: the phone's photos and videos by the day they were taken, and
 //! by album. `larks_viewer` shows them one by one.
 
+mod dates;
 mod gallery;
 mod instance;
 mod library;

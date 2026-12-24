@@ -13,6 +13,8 @@ use larks_look::words::tr;
 use larks_viewer::entries::{Entry, Kind};
 use larks_viewer::{places, player};
 
+use crate::dates::{self, Stored};
+
 /// One of them, and when it was taken, by the clock here.
 #[derive(Clone, Debug)]
 pub struct Shot {
@@ -93,7 +95,7 @@ fn picture(path: &Path) -> bool {
 pub fn arrange(entries: impl Iterator<Item = Entry>) -> Vec<Shot> {
     let zone = TimeZone::system();
     let mut shots: Vec<Shot> = entries
-        .map(|entry| Shot { taken: taken(&entry.name, local(entry.modified, &zone)), entry })
+        .map(|entry| Shot { taken: when(&entry, &zone), entry })
         .collect();
     shots.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| a.entry.path.cmp(&b.entry.path)));
     shots
@@ -116,20 +118,30 @@ fn local(at: SystemTime, zone: &TimeZone) -> DateTime {
     Timestamp::try_from(at).unwrap_or_default().to_zoned(zone.clone()).datetime()
 }
 
-/// When a picture was taken: what its name says, as cameras and screenshots
-/// write it, for a copy is newer than what is in it; else when it last
-/// changed.
-fn taken(name: &str, changed: DateTime) -> DateTime {
-    let Some((date, time)) = dated(name) else {
-        return changed;
-    };
-    if date > changed.date() {
-        return changed;
-    }
-    match time {
-        Some(time) => date.to_datetime(time),
-        None if date == changed.date() => changed,
-        None => date.at(12, 0, 0, 0),
+/// When `entry` was taken, by the clock here.
+fn when(entry: &Entry, zone: &TimeZone) -> DateTime {
+    let clock = |at: Timestamp| at.to_zoned(zone.clone()).datetime();
+    let stored = dates::stored(entry).map(|stored| match stored {
+        Stored::Clock(at) => at,
+        Stored::Moment(at) => clock(at),
+    });
+    taken(&entry.name, entry.kind, stored, local(entry.modified, zone), clock(Timestamp::now()).date())
+}
+
+/// What is in a photo goes before what its name says, for that may be about
+/// a copy of it. A video's name goes first if it has the time too: the one
+/// inside is when it ended, and some cameras get its zone wrong. Else it is
+/// when the file last changed. None is from after `today`.
+fn taken(name: &str, kind: Kind, stored: Option<DateTime>, changed: DateTime, today: Date) -> DateTime {
+    let latest = today.tomorrow().unwrap_or(today);
+    let stored = stored.filter(|at| at.date() <= latest);
+    // A name can hold any number: one later than the file is not a date.
+    let named = dated(name).filter(|(date, _)| *date <= changed.date());
+    match (stored, named) {
+        (_, Some((date, Some(time)))) if kind == Kind::Video || stored.is_none() => date.to_datetime(time),
+        (Some(stored), _) => stored,
+        (None, Some((date, _))) if date != changed.date() => date.at(12, 0, 0, 0),
+        _ => changed,
     }
 }
 
@@ -214,8 +226,7 @@ pub fn day(day: Date, today: Date) -> String {
 
 /// What there is to know about `entry`, by what it is about.
 pub fn facts(entry: &Entry) -> Vec<(&'static str, String)> {
-    let changed = local(entry.modified, &TimeZone::system());
-    let mut facts = vec![("Taken", taken(&entry.name, changed).strftime("%-d %B %Y, %H:%M").to_string())];
+    let mut facts = vec![("Taken", when(entry, &TimeZone::system()).strftime("%-d %B %Y, %H:%M").to_string())];
     let size = if entry.kind == Kind::Video {
         let info = player::probe(&entry.path);
         if let Some(info) = &info {
@@ -271,10 +282,23 @@ mod tests {
     #[test]
     fn a_copy_keeps_its_day_and_one_from_the_future_does_not() {
         let changed = date(2026, 12, 24).at(9, 0, 0, 0);
-        assert_eq!(taken("IMG_20250102_030405.jpg", changed), date(2025, 1, 2).at(3, 4, 5, 0));
-        assert_eq!(taken("IMG_20270102_030405.jpg", changed), changed);
-        assert_eq!(taken("IMG-20250102-WA1.jpg", changed), date(2025, 1, 2).at(12, 0, 0, 0));
-        assert_eq!(taken("holiday.jpg", changed), changed);
+        let photo = |name, stored| taken(name, Kind::Image, stored, changed, changed.date());
+        let named = date(2025, 1, 2).at(3, 4, 5, 0);
+        assert_eq!(photo("IMG_20250102_030405.jpg", None), named);
+        assert_eq!(photo("IMG_20270102_030405.jpg", None), changed);
+        assert_eq!(photo("IMG-20250102-WA1.jpg", None), date(2025, 1, 2).at(12, 0, 0, 0));
+        assert_eq!(photo("IMG-20261224-WA1.jpg", None), changed);
+        assert_eq!(photo("holiday.jpg", None), changed);
+        // What is in it goes first, unless that is still to come.
+        let stored = date(2020, 5, 6).at(7, 8, 9, 0);
+        for name in ["holiday.jpg", "IMG_20250102_030405.jpg", "IMG-20250102-WA1.jpg"] {
+            assert_eq!(photo(name, Some(stored)), stored);
+        }
+        assert_eq!(photo("holiday.jpg", Some(date(2030, 1, 1).at(0, 0, 0, 0))), changed);
+        // In a video the time in the name does.
+        let video = |name| taken(name, Kind::Video, Some(stored), changed, changed.date());
+        assert_eq!(video("VID_20250102_030405.mp4"), named);
+        assert_eq!(video("VID-20250102-WA1.mp4"), stored);
     }
 
     #[test]
