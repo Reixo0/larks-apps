@@ -1158,12 +1158,14 @@ fn posed(element: Stateful<Div>, pose: Option<(f32, f32, f32)>, size: (f32, f32)
 impl Render for Files {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
+        let size = window.viewport_size();
+        let (width, height) = (f32::from(size.width), f32::from(size.height));
+        self.extent = ((width, height), window.scale_factor());
         self.follow(now, cx);
+        self.watch_window(window, cx);
         if self.animating(now) {
             window.request_animation_frame();
         }
-        let size = window.viewport_size();
-        let (width, height) = (f32::from(size.width), f32::from(size.height));
         // It reads where the pictures were last; the pages say so anew.
         let viewer = self.viewer_layer((width, height), now, cx);
         self.moves.faces.borrow_mut().clear();
@@ -1194,6 +1196,7 @@ impl Render for Files {
             .children(over)
             .children(snack)
             .children(self.pick_bar(cx))
+            .children(self.player_bar(now, cx))
             .children(self.dock(now, cx))
             .children(viewer)
             .children(self.drawer_layer(now, cx))

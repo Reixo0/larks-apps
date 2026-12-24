@@ -5,14 +5,19 @@ mod entries;
 mod files;
 mod instance;
 mod jobs;
+mod media;
 mod moves;
+mod mpris;
 mod open;
 mod ops;
+mod pdf;
 mod picker;
 mod pictures;
 mod places;
+mod player;
 mod portal;
 mod prefs;
+mod sound;
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -56,6 +61,7 @@ fn main() {
     }
     let (path, inside) = asked();
     let (opener, opens) = async_channel::unbounded();
+    instance::raise_through(opener.clone());
     // The bus name is held for as long as this connection lives.
     let bus = match future::block_on(claim(opener)) {
         Ok(bus) => Some(bus),
@@ -72,7 +78,7 @@ fn main() {
                 return;
             }
             cx.spawn(async move |cx| {
-                while jobs::running() {
+                while jobs::running() || cx.update(media::goes_on) {
                     cx.background_executor().timer(Duration::from_millis(300)).await;
                 }
                 cx.update(|cx| {

@@ -45,6 +45,20 @@ pub enum Viewer {
         /// Not to be seen until its picture is there.
         waiting: bool,
     },
+    /// A video or a song, which `Playback` plays.
+    Media {
+        entry: Entry,
+        bars: bool,
+        /// When it was last touched: the bars go some time after.
+        touched: Instant,
+        /// The finger on the line, and the part of the way it is at.
+        scrub: Option<(TouchId, f32)>,
+        /// The finger on the video, where and when it came down.
+        finger: Option<(TouchId, Point<Pixels>, Instant)>,
+        /// The last tap, for a second one to skip.
+        tapped: Option<(Instant, isize)>,
+    },
+    Pages(super::pages::Pages),
     Text {
         entry: Entry,
         lines: Option<Result<Vec<SharedString>, String>>,
@@ -55,16 +69,19 @@ pub enum Viewer {
 
 /// Lets go of the pictures of a viewer that is gone.
 pub(super) fn drop_pictures(viewer: Option<Viewer>, cx: &mut App) {
-    if let Some(Viewer::Picture { images, .. }) = viewer {
-        for image in images.into_values().flatten() {
-            cx.drop_image(image, None);
-        }
+    let images: Vec<Arc<RenderImage>> = match viewer {
+        Some(Viewer::Picture { images, .. }) => images.into_values().flatten().collect(),
+        Some(Viewer::Pages(pages)) => pages.images().collect(),
+        _ => return,
+    };
+    for image in images {
+        cx.drop_image(image, None);
     }
 }
 
 /// Where a picture of `width` by `height` goes in the middle of a window, as
 /// large as fits: left, top, width and height.
-fn fit(width: f32, height: f32, window: (f32, f32)) -> [f32; 4] {
+pub(super) fn fit(width: f32, height: f32, window: (f32, f32)) -> [f32; 4] {
     let scale = (window.0 / width.max(1.)).min(window.1 / height.max(1.));
     let (width, height) = (width * scale, height * scale);
     [(window.0 - width) / 2., (window.1 - height) / 2., width, height]
@@ -280,6 +297,8 @@ impl Files {
         let there = self.moves.viewer.value(now);
         let layer = match viewer {
             Viewer::Picture { waiting: true, .. } => layer,
+            Viewer::Media { .. } => self.media_layer(layer, viewer, there, window, now, cx),
+            Viewer::Pages(pages) => self.pages_layer(layer, pages, there, window, cx),
             Viewer::Picture { entries, at, .. } => {
                 let entry = &entries[*at];
                 let shareable = self.shareable(entry);

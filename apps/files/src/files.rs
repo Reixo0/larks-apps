@@ -8,7 +8,9 @@
 
 mod dialogs;
 mod drawer;
+mod listen;
 mod draw;
+mod pages;
 mod pick;
 mod viewer;
 
@@ -31,6 +33,7 @@ use larks_look_gpui::input::{Submitted, TextInput};
 
 use crate::entries::{self, Entry, Kind};
 use crate::jobs::{Done, Job, Work};
+use crate::media::{self, Playback};
 use crate::moves::{self, Change, Shown, Shuffle, Way};
 use crate::ops::{Bin, Binned};
 use crate::places::{self, Place};
@@ -166,6 +169,8 @@ struct Moves {
     viewer: Way,
     gone_viewer: Option<Viewer>,
     bars: Shown<()>,
+    /// The bar of the song that plays.
+    player: Shown<()>,
     /// Where the pictures of the page are, for one to grow out of.
     faces: Rc<RefCell<HashMap<PathBuf, Bounds<Pixels>>>>,
 }
@@ -189,6 +194,11 @@ pub struct Files {
     dialog: Option<Dialog>,
     field: Entity<TextInput>,
     viewer: Option<Viewer>,
+    playback: Entity<Playback>,
+    /// The window: its size, and pixels to one of it.
+    extent: ((f32, f32), f32),
+    /// Whether it was made to cover the status bar.
+    full: bool,
     toast: Option<(Toast, Task<()>)>,
     /// Put in the bin last, to bring back while its notice shows.
     undo: Option<(Vec<Binned>, Instant)>,
@@ -218,13 +228,17 @@ impl Files {
         let look = Look::load().material();
         let font = gpui::font(look.font_family(&cx.text_system().all_font_names()));
         let field = cx.new(|cx| TextInput::new("", &look, 1, cx));
+        let playback = media::playback(cx);
         let mut subscriptions = vec![
+            cx.observe(&playback, |_, _, cx| cx.notify()),
             cx.subscribe_in(&field, window, |this, _, _: &Submitted, window, cx| {
                 this.submit(window, cx)
             }),
             cx.observe_window_visibility(window, |this, visibility, _, cx| {
                 if visibility.is_visible() {
                     this.refresh(cx);
+                } else {
+                    this.look_away(cx);
                 }
             }),
         ];
@@ -283,11 +297,15 @@ impl Files {
                 viewer: Way::at(0.0),
                 gone_viewer: None,
                 bars: Shown::new(),
+                player: Shown::new(),
                 faces: Rc::default(),
             },
             dialog: None,
             field,
             viewer: None,
+            playback: playback.clone(),
+            extent: ((0.0, 0.0), 1.0),
+            full: false,
             toast: None,
             undo: None,
             keyboard: 0.0,
@@ -763,6 +781,8 @@ impl Files {
             Kind::Folder => self.go(At::Folder(entry.path), cx),
             Kind::Image => self.view_picture(entry, cx),
             Kind::Text => self.view_text(entry, cx),
+            Kind::Video | Kind::Audio => self.listen(entry, cx),
+            Kind::Document if entry.name.to_lowercase().ends_with(".pdf") => self.view_pages(entry, cx),
             Kind::Archive if archive::stem(&entry.name).is_some() => {
                 let path = entry.path.clone();
                 self.ask(Dialog::Extract { entry, names: None }, "", window, cx);
@@ -1140,7 +1160,10 @@ impl Files {
     }
 
     fn follow(&mut self, now: Instant, cx: &mut Context<Self>) {
+        self.follow_media(now, cx);
+        self.follow_pages(now, cx);
         let (docked, snack) = (self.docked(), self.snack(now));
+        let player = self.playing(cx).then_some(());
         let top = if !self.selected.is_empty() {
             Top::Selecting
         } else if self.search.is_some() {
@@ -1185,10 +1208,13 @@ impl Files {
             }
             mark.running(now) || mark.value(now) > 0.0
         });
-        let bars = matches!(self.viewer, Some(Viewer::Picture { bars: true, .. }));
+        let bars = matches!(self.viewer, Some(Viewer::Picture { bars: true, .. } | Viewer::Media { bars: true, .. }));
         moves.bars.follow(bars.then_some(()), look, small, now);
+        moves.player.follow(player, look, small, now);
         if moves.gone_viewer.is_some() && !moves.viewer.running(now) {
-            viewer::drop_pictures(moves.gone_viewer.take(), cx);
+            let gone = moves.gone_viewer.take();
+            self.unwatch(gone.as_ref(), cx);
+            viewer::drop_pictures(gone, cx);
         }
     }
 
@@ -1209,6 +1235,8 @@ impl Files {
             || moves.marks.values().any(|mark| mark.running(now))
             || moves.viewer.running(now)
             || moves.bars.way.running(now)
+            || moves.player.way.running(now)
+            || matches!(&self.viewer, Some(Viewer::Pages(pages)) if pages.moves(now))
             || matches!(&self.viewer, Some(Viewer::Picture { offset, .. }) if offset.running(now))
             || self.picker.as_ref().is_some_and(|picker| picker.risen.running(now))
             || self.toast.as_ref().is_some_and(|(toast, _)| toast.animating(now))
@@ -1216,7 +1244,8 @@ impl Files {
 
     /// How high what stays at the bottom is, for what lies over it.
     fn floor(&self) -> f32 {
-        self.base() + if self.picker.is_some() { mobile::dp(pick::BAR) } else { 0.0 }
+        let player = if self.moves.player.get(Instant::now()).is_some() { mobile::dp(listen::BAR) } else { 0.0 };
+        self.base() + player + if self.picker.is_some() { mobile::dp(pick::BAR) } else { 0.0 }
     }
 
     /// How high the row or the keyboard is.

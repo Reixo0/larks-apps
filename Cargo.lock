@@ -1379,6 +1379,7 @@ dependencies = [
  "larks-look",
  "larks-look-gpui",
  "libc",
+ "serde_json",
  "zbus 5.19.0",
 ]
 

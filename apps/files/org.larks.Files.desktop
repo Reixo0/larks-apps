@@ -6,4 +6,4 @@ Exec=/home/logix/.local/bin/files %f
 Icon=org.larks.Files
 Terminal=false
 Categories=System;FileManager;
-MimeType=inode/directory;image/jpeg;image/png;image/webp;image/gif;image/bmp;text/plain;application/zip;
+MimeType=inode/directory;image/jpeg;image/png;image/webp;image/gif;image/bmp;text/plain;application/zip;application/pdf;video/mp4;video/x-matroska;video/webm;video/quicktime;video/3gpp;video/x-msvideo;video/mpeg;audio/mpeg;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/x-wav;audio/vnd.wave;audio/mp4;audio/aac;

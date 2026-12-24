@@ -16,6 +16,7 @@ use crate::places::home;
 /// Side of a thumbnail and longest side of a picture on the whole screen, px.
 const THUMBNAIL: u32 = 320;
 const SCREEN: u32 = 2688;
+const COVER: u32 = 1080;
 
 /// Whether a picture can be made of `entry`.
 pub fn pictured(entry: &Entry) -> bool {
@@ -53,8 +54,12 @@ fn decode(path: &Path) -> Option<DynamicImage> {
 /// A frame of `path` as ffmpeg sees it, `longest` px at most: videos, and
 /// pictures of kinds that are not read here.
 fn frame(path: &Path, second: &str, longest: u32) -> Option<DynamicImage> {
+    // Going to the very start would pass over a song's cover.
+    let from = if second == "0" { &[][..] } else { &["-ss", second][..] };
     let output = Command::new("ffmpeg")
-        .args(["-v", "error", "-ss", second, "-i"])
+        .args(["-v", "error"])
+        .args(from)
+        .arg("-i")
         .arg(path)
         .args(["-frames:v", "1", "-an", "-vf"])
         .arg(format!(
@@ -76,7 +81,7 @@ fn shrink(image: DynamicImage, longest: u32) -> RgbaImage {
 }
 
 /// GPUI takes blue first.
-fn render(mut image: RgbaImage) -> Arc<RenderImage> {
+pub fn render(mut image: RgbaImage) -> Arc<RenderImage> {
     for pixel in image.pixels_mut() {
         pixel.0.swap(0, 2);
     }
@@ -103,6 +108,20 @@ pub fn thumbnail(entry: &Entry) -> Option<Arc<RenderImage>> {
         let _ = fs::rename(&part, &kept);
     }
     Some(render(small))
+}
+
+/// The cover in a song, and the file it is kept in for others to show.
+pub fn cover(entry: &Entry) -> Option<(PathBuf, Arc<RenderImage>)> {
+    let kept = cache().join(key(entry).replace("-square", "-cover"));
+    if let Ok(image) = image::open(&kept) {
+        return Some((kept, render(image.into_rgba8())));
+    }
+    let small = shrink(frame(&entry.path, "0", COVER)?, COVER);
+    let part = kept.with_extension(format!("{:?}", std::thread::current().id()));
+    fs::create_dir_all(cache()).ok()?;
+    small.save_with_format(&part, image::ImageFormat::Png).ok()?;
+    fs::rename(&part, &kept).ok()?;
+    Some((kept, render(small)))
 }
 
 /// `path` as large as the screen shows it.

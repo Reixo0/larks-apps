@@ -16,6 +16,20 @@ pub struct Opening {
     pub inside: bool,
 }
 
+static RAISER: std::sync::OnceLock<Sender<Opening>> = std::sync::OnceLock::new();
+
+/// Takes what `raise` asks for.
+pub fn raise_through(opener: Sender<Opening>) {
+    let _ = RAISER.set(opener);
+}
+
+/// Brings Files to the front, in a new window if there is none.
+pub fn raise() {
+    if let Some(opener) = RAISER.get() {
+        let _ = opener.try_send(Opening { token: String::new(), path: String::new(), inside: false });
+    }
+}
+
 /// `org.larks.Files1` on Files' bus name; it passes on the
 /// activation token to raise the window with.
 pub struct Opener(pub Sender<Opening>);
