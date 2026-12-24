@@ -1,8 +1,13 @@
-//! Settings opened at one section, as home's Customize opens At a Glance's:
-//! the page scrolls to it and it flashes, as Android's
-//! HighlightablePreferenceGroupAdapter does with a preference.
+//! Settings opened at one section, as home's Customize opens At a Glance's,
+//! or at one setting that search found: the page scrolls to it and it
+//! flashes, as Android's HighlightablePreferenceGroupAdapter does with a
+//! preference.
 
-use larks_look_gpui::color;
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{Stateful, canvas};
+use larks_look_gpui::{color, dp};
 
 use super::*;
 use crate::catalog::Section;
@@ -26,13 +31,19 @@ pub(super) struct Highlight {
     page: &'static str,
     /// The key of a row in the section.
     key: &'static str,
-    /// The part of the page to scroll to.
-    part: usize,
+    place: Place,
     clock: Tween,
     /// The scroll offsets it moves between, and the one it set last.
     scroll: Option<(f32, f32, f32)>,
     scrolled: bool,
     _end: Task<()>,
+}
+
+enum Place {
+    /// The part of the page that is the section.
+    Section(usize),
+    /// The setting's row alone, and its top in the window as last drawn.
+    Row(Rc<Cell<Option<f32>>>),
 }
 
 impl Highlight {
@@ -95,29 +106,53 @@ fn find(page: &'static catalog::Page, key: &str) -> Option<(&'static str, usize)
 impl Settings {
     /// Starts the highlight an argument asks for.
     pub(super) fn highlight_from(&mut self, arg: &str, cx: &mut Context<Self>) {
-        self.highlight = target(arg).and_then(|(page, key)| {
-            let (key, part) = find(catalog::page(page)?, key)?;
-            // Nothing redraws while it stays lit.
-            let end = cx.spawn(async move |this, cx| {
-                let lit = Duration::from_millis(FLASH_DELAY + HOLD);
-                cx.background_executor().timer(lit).await;
-                let _ = this.update(cx, |_, cx| cx.notify());
-                let fade = Duration::from_millis(FADE_OUT + 100);
-                cx.background_executor().timer(fade).await;
-                let _ = this.update(cx, |this, cx| {
-                    this.highlight = None;
-                    cx.notify();
-                });
+        self.highlight = None;
+        if let Some((page, key)) = target(arg)
+            && let Some((key, part)) = catalog::page(page).and_then(|page| find(page, key))
+        {
+            self.highlight(page, key, Place::Section(part), cx);
+        }
+        cx.notify();
+    }
+
+    /// Starts the highlight of the setting `key` on `page`, which search
+    /// found.
+    pub(super) fn highlight_row(
+        &mut self,
+        page: &'static catalog::Page,
+        key: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.highlight(page.id, key, Place::Row(Rc::default()), cx);
+    }
+
+    fn highlight(
+        &mut self,
+        page: &'static str,
+        key: &'static str,
+        place: Place,
+        cx: &mut Context<Self>,
+    ) {
+        // Nothing redraws while it stays lit.
+        let end = cx.spawn(async move |this, cx| {
+            let lit = Duration::from_millis(FLASH_DELAY + HOLD);
+            cx.background_executor().timer(lit).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+            let fade = Duration::from_millis(FADE_OUT + 100);
+            cx.background_executor().timer(fade).await;
+            let _ = this.update(cx, |this, cx| {
+                this.highlight = None;
+                cx.notify();
             });
-            Some(Highlight {
-                page,
-                key,
-                part,
-                clock: self.look.tween(0),
-                scroll: None,
-                scrolled: false,
-                _end: end,
-            })
+        });
+        self.highlight = Some(Highlight {
+            page,
+            key,
+            place,
+            clock: self.look.tween(0),
+            scroll: None,
+            scrolled: false,
+            _end: end,
         });
         cx.notify();
     }
@@ -139,11 +174,24 @@ impl Settings {
         let (from, to, last) = match highlight.scroll {
             Some(scroll) => scroll,
             None => {
-                let Some(bounds) = scroll.bounds_for_item(highlight.part) else {
-                    return;
+                let view = scroll.bounds();
+                let top = match &highlight.place {
+                    Place::Section(part) => {
+                        let Some(bounds) = scroll.bounds_for_item(*part) else {
+                            return;
+                        };
+                        f32::from(bounds.top() - view.top())
+                            - (bar(&self.screen).content - INSET)
+                    }
+                    Place::Row(drawn) => {
+                        let Some(row) = drawn.get() else {
+                            return;
+                        };
+                        // Drawn where the page is scrolled to; it goes a
+                        // third down the screen.
+                        row - f32::from(view.top()) - at - f32::from(view.size.height) / 3.0
+                    }
                 };
-                let top = f32::from(bounds.top() - scroll.bounds().top())
-                    - (bar(&self.screen).content - INSET);
                 (at, -top.clamp(0.0, f32::from(scroll.max_offset().y)), at)
             }
         };
@@ -161,7 +209,9 @@ impl Settings {
     /// The light over `section`'s rows while it is the one asked for.
     pub(super) fn highlight_fill(&self, section: &'static Section) -> Option<Div> {
         let highlight = self.highlight.as_ref()?;
-        if !section.items.iter().any(|item| item.key == highlight.key) {
+        if !matches!(highlight.place, Place::Section(_))
+            || !section.items.iter().any(|item| item.key == highlight.key)
+        {
             return None;
         }
         let strength = highlight.strength(Instant::now());
@@ -172,6 +222,51 @@ impl Settings {
                 .rounded(px(self.look.group_radius()))
                 .bg(color(self.look.accent, ALPHA * strength))
         })
+    }
+
+    /// `row`, the setting `key`'s, with the light over it while search leads
+    /// to it. `ends` as its card's; None for a main switch.
+    pub(super) fn highlighted(
+        &self,
+        key: &str,
+        row: Stateful<Div>,
+        ends: Option<(bool, bool)>,
+        layer: Layer,
+    ) -> Stateful<Div> {
+        let Some(highlight) = self
+            .highlight
+            .as_ref()
+            .filter(|each| each.key == key && layer.live())
+        else {
+            return row;
+        };
+        let Place::Row(drawn) = &highlight.place else {
+            return row;
+        };
+        let drawn = drawn.clone();
+        let strength = highlight.strength(Instant::now());
+        let light = (strength > 0.0).then(|| {
+            let light = div()
+                .absolute()
+                .inset_0()
+                .bg(color(self.look.accent, ALPHA * strength));
+            match ends {
+                Some((first, last)) => light
+                    .rounded_t(self.card_corner(first))
+                    .rounded_b(self.card_corner(last)),
+                None => light.rounded(dp(super::parts::ROW_HEIGHT / 2.)),
+            }
+        });
+        row.relative()
+            .child(
+                canvas(
+                    move |bounds, _, _| drawn.set(Some(f32::from(bounds.top()))),
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .children(light)
     }
 }
 

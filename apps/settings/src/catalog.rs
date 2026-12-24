@@ -1018,10 +1018,10 @@ section("Conversation", &[soon("notifications.conversations", "Conversations").d
 soon("notifications.bubbles", "Bubbles").detail("Conversations can appear as floating icons")]),
 section("Privacy", &[soon("notifications.access", "Notification read, reply and control").detail("Control which apps and devices can read notifications"),
 item("notifications.lockscreen", "Notifications on lock screen", Kind::Opens)]),
-section("General", &[soon("notifications.cooldown", "Notification cooldown").detail("Off"),
-soon("notifications.flash", "Flash notifications").detail("Off"),
+section("General", &[item("notifications.cooldown", "Notification cooldown", Kind::Opens),
+item("notifications.flash", "Flash notifications", Kind::Opens),
 soon("notifications.emergency", "Wireless emergency alerts"),
-soon_switch("notifications.silent", "Hide silent notifications in status bar", false),
+item("notifications.silent", "Hide silent notifications in status bar", Kind::Toggle(true)).from(Source::Own),
 item(
 "notifications.snooze",
 "Allow notification snoozing",
@@ -1555,7 +1555,7 @@ soon("accessibility.switch", "Switch Access").icon(Icon::AccessSwitch).detail("O
 link("accessibility.vibration", "Vibration and haptics", "sound.vibration").icon(Icon::AccessVibration).detail("Control vibration levels for calls, notifications and alarms")]),
 section("Captions", &[soon("accessibility.livecaption", "Live Caption").icon(Icon::AccessCaption).detail("Off"),
 soon("accessibility.captions", "Caption preferences").icon(Icon::AccessCaptioning).detail("Off")]),
-section("Audio", &[soon("accessibility.flash", "Flash notifications").icon(Icon::AccessFlash).detail("Off"),
+section("Audio", &[link("accessibility.flash", "Flash notifications", "notifications.flash").icon(Icon::AccessFlash),
 soon("accessibility.audio", "Audio adjustment").icon(Icon::AccessAudio).detail("Mono audio, audio balance"),
 soon("accessibility.hearing", "Hearing devices").icon(Icon::AccessHearing).detail("Set up and manage hearing aids and other amplification devices")]),
 section("General", &[soon("accessibility.shortcuts", "Accessibility shortcuts").detail("Accessibility button, volume keys shortcut"),
@@ -1677,6 +1677,18 @@ const SCHEDULES: &[&str] = &[
     "Turns on at custom time",
     "Turns on from sunset to sunrise",
 ];
+/// EvolutionX's for the always-on display (doze_always_on_auto_mode_entries).
+const ALWAYS_ON_SCHEDULES: &[&str] = &[
+    "Disabled",
+    "Turns on from sunset to sunrise",
+    "Turns on from sunset till a time",
+    "Turns on from a time till sunrise",
+    "Turns on at custom time",
+];
+/// The screen flash's own switch, on the row that picks its colour.
+static SCREEN_FLASH: Item = item("notifications.flash.screen", "Screen flash", Kind::Toggle(false))
+    .larks("notifications.screenFlash");
+
 /// Android's contrasts, and Material's levels for them.
 pub const CONTRASTS: &[&str] = &["Default", "Medium", "High"];
 pub const CONTRAST_LEVELS: [f64; 3] = [0.0, 0.5, 1.0];
@@ -1685,6 +1697,53 @@ const SCHEDULE_WORDS: &[&str] = &["none", "custom", "sun"];
 /// Pages not listed on their own, each opened by the row in its parent
 /// whose key is its id: (the parent's id, the page).
 static SUB_PAGES: &[(&str, Page)] = &[
+(
+"notifications",
+Page {
+id: "notifications.cooldown",
+title: "Notification cooldown",
+icon: Icon::Bell,
+summary: "Lower the volume of many notifications in a row",
+content: Content::Settings(&[lead(&[item(
+"notifications.cooldown.use",
+"Use notification cooldown",
+Kind::Toggle(false),
+)
+.larks("notifications.cooldown")])]),
+},
+),
+(
+"notifications",
+Page {
+id: "notifications.flash",
+title: "Flash notifications",
+icon: Icon::Bell,
+summary: "Camera light or screen for notifications and alarms",
+content: Content::Settings(&[lead(&[
+item("notifications.flash.camera", "Camera flash", Kind::Toggle(false)).larks("notifications.cameraFlash"),
+item("notifications.flash.screen", "Screen flash", Kind::Opens).from(Source::Own),
+])]),
+},
+),
+(
+"lockdisplay",
+Page {
+id: "lockdisplay.schedule",
+title: "Always on display schedule",
+icon: Icon::Clock,
+summary: "Turn it on by the sun or the time",
+content: Content::Settings(&[lead(&[
+item("lockdisplay.schedule.mode", "Schedule", Kind::Choice(ALWAYS_ON_SCHEDULES, 0))
+.from(Source::Words("lockScreen.alwaysOnSchedule", &["none", "sun", "sunset", "sunrise", "custom"])),
+item("lockdisplay.schedule.start", "Start time", Kind::Opens)
+.from(Source::Own)
+.only("lockdisplay.schedule.mode", &[3, 4]),
+item("lockdisplay.schedule.end", "End time", Kind::Opens)
+.from(Source::Own)
+.only("lockdisplay.schedule.mode", &[2, 4]),
+])]),
+},
+),
 (
 "style",
 Page {
@@ -3363,17 +3422,24 @@ icon: Icon::Lock,
 summary: "Shortcuts, notifications, when to show",
 content: Content::Settings(&[section("What to show", &[link("lockdisplay.notifications", "Notifications on lock screen", "notifications.lockscreen"),
 soon("lockdisplay.widgets", "Widgets on lock screen").detail("Off"),
-soon("lockdisplay.text", "Add text on lock screen").detail("None"),
+item("lockdisplay.text", "Add text on lock screen", Kind::Opens).from(Source::Own),
 soon_switch("lockdisplay.controls", "Use device controls", false).detail("Without unlocking your phone"),
 item("lockdisplay.shortcuts", "Shortcuts", Kind::Opens).from(Source::Own),
-soon_switch("lockdisplay.dynamicclock", "Dynamic clock", false).detail("Clock size changes according to lock screen content")]),
-section("When to show", &[soon_switch("lockdisplay.charging", "Always show when charging", false).detail("Display info when device is charging"),
-soon("lockdisplay.schedule", "Always on display schedule").detail("Disabled"),
-soon_switch("lockdisplay.ticker", "Music ticker", false).detail("Show Ambient Display when a new music track is played"),
+item("lockdisplay.dynamicclock", "Dynamic clock", Kind::Toggle(true)).detail("Clock size changes according to lock screen content")
+.larks("lockScreen.dynamicClock")]),
+section("When to show", &[item("lockdisplay.charging", "Always show when charging", Kind::Toggle(false)).detail("Display info when device is charging")
+.larks("lockScreen.alwaysOnCharging"),
+item("lockdisplay.schedule", "Always on display schedule", Kind::Opens),
+item("lockdisplay.ticker", "Music ticker", Kind::Toggle(false)).detail("Show Ambient Display when a new music track is played")
+.larks("lockScreen.musicTicker"),
 item("lockdisplay.wake", "Wake screen for notifications", Kind::Toggle(true)).detail("When screen is dark, it turns on for new notifications")
-.larks("notifications.wakeScreen")]),
-section("Ambient display brightness", &[soon_switch("lockdisplay.force", "Force brightness values", false).detail("Use custom brightness values instead of screen brightness"),
-item("lockdisplay.aodbrightness", "Always on display brightness", Kind::Slider(0.2)).fixed()])]),
+.larks("notifications.wakeScreen"),
+item("lockdisplay.aodbrightness", "Always on display brightness", Kind::Slider(50. / 254.))
+.from(Source::Range("lockScreen.alwaysOnBrightness", 1.0, 255.0)),
+item("lockdisplay.pulsebrightness", "Ambient display brightness", Kind::Slider(50. / 254.))
+.from(Source::Range("lockScreen.pulseBrightness", 1.0, 255.0)),
+item("lockdisplay.force", "Force brightness values", Kind::Toggle(false)).detail("Use custom brightness values instead of screen brightness")
+.larks("lockScreen.forceAmbientBrightness")])]),
 },
 ),
 (
@@ -3771,6 +3837,9 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
         "statusbar.batterybar.thickness" => Some((low, high, 1.0, "dp")),
         "statusbar.clockchip.angle" => Some((low, high, 1.0, "\u{b0}")),
         "quicksettings.header.height" => Some((low, high, 1.0, "dp")),
+        "lockdisplay.aodbrightness" | "lockdisplay.pulsebrightness" => {
+            Some((low, high, 1.0, ""))
+        }
         "quicksettings.header.shadow" => Some((low, high, 1.0, "")),
         "lockscreen.mediaart.aoddim"
         | "lockscreen.mediaart.fade"
@@ -3838,6 +3907,7 @@ pub fn slider_look(key: &str) -> SliderLook {
         "statusbar.",
         "quicksettings.",
         "lockscreen.",
+        "lockdisplay.",
         "sound.",
         "themes.",
     ]) {
@@ -3914,6 +3984,9 @@ pub fn is_radio(key: &str) -> bool {
 /// The main switch of the page `item` opens, when Android has it on the row
 /// too.
 pub fn linked_switch(item: &Item) -> Option<&'static Item> {
+    if item.key == SCREEN_FLASH.key {
+        return Some(&SCREEN_FLASH);
+    }
     if [
         "sound.vibration",
         "notifications.history",
@@ -3923,6 +3996,7 @@ pub fn linked_switch(item: &Item) -> Option<&'static Item> {
         "appdrawer.searchbar",
         "sound.charging",
         "notifications.lockscreen",
+        "notifications.cooldown",
         "appdrawer.suggestions",
     ]
     .contains(&item.key)

@@ -24,6 +24,7 @@ mod hotspot;
 mod languages;
 mod launcher;
 mod lights;
+mod flash;
 mod live_display;
 mod monitor;
 mod network;
@@ -438,6 +439,8 @@ enum Dialog {
         old: live_display::Calibration,
         now: live_display::Calibration,
     },
+    /// The screen flash's colour: its place in Android's.
+    Flash { picked: usize },
     /// The panel's shorter side in dp, typed as Android's DensityPreference
     /// takes it.
     Width,
@@ -764,6 +767,8 @@ pub struct Settings {
     held: Option<switch::Held>,
     /// When the panel last got the calibration a finger is changing.
     calibrated: Option<Instant>,
+    /// The screen flash being shown to judge its colour, and what ends it.
+    flashing: Option<(u32, gpui::Task<()>)>,
     /// The section Settings was opened at.
     highlight: Option<highlight::Highlight>,
     /// The home grid picked but not applied yet: a row and its option.
@@ -1099,6 +1104,7 @@ impl Settings {
             scrollbar: scrollbar::Scrollbar::default(),
             held: None,
             calibrated: None,
+            flashing: None,
             scrolls: HashMap::new(),
             highlight: None,
             grid: Vec::new(),
@@ -1794,6 +1800,7 @@ impl Settings {
             return false;
         };
         self.stop_verify();
+        self.flashing = None;
         self.closing = Some((dialog, self.look.tween(0)));
         true
     }

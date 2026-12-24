@@ -80,6 +80,32 @@ impl Settings {
                 );
             }
             "display.blurs" => parts.insert(0, self.blurs_drawing()),
+            "notifications.cooldown" => {
+                parts.insert(0, self.cooldown_drawing());
+                parts.insert(
+                    0,
+                    self.intro(
+                        "When you receive many notifications within a short time, your device \
+                         will lower its volume and minimize alerts for up to 1 minute. Calls, \
+                         alarms and priority conversations are not affected.\n\nNotifications \
+                         received during the cooldown can be found by pulling down from the top \
+                         of the screen.",
+                    ),
+                );
+            }
+            "notifications.flash" => {
+                parts.insert(0, self.flash_drawing());
+                parts.insert(
+                    0,
+                    self.intro(
+                        "Flash the camera light or the screen when you receive notifications or \
+                         when alarms sound",
+                    ),
+                );
+                parts.push(self.footer(
+                    "Use flash notifications with caution if you're light sensitive",
+                ));
+            }
             "display.adaptive" => {
                 parts.insert(0, self.brightness_drawing());
                 parts.push(self.footer(

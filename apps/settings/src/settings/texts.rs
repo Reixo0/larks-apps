@@ -47,6 +47,13 @@ impl Settings {
                 "OK",
                 true,
             )
+        } else if item.key == "lockdisplay.text" {
+            (
+                "Add text on lock screen",
+                "E.g., Joe\u{2019}s Pixel.",
+                "Save",
+                true,
+            )
         } else {
             // Evolver's title and message, as they are.
             (
@@ -138,10 +145,10 @@ impl Settings {
 
 /// Where `item`'s text is kept in Larks's document.
 fn text_path(item: &Item) -> &'static str {
-    if item.key == "statusbar.customcarrier" {
-        "statusBar.customCarrierLabel"
-    } else {
-        "statusBar.dateFormat"
+    match item.key {
+        "statusbar.customcarrier" => "statusBar.customCarrierLabel",
+        "lockdisplay.text" => "lockScreen.text",
+        _ => "statusBar.dateFormat",
     }
 }
 

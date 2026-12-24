@@ -144,8 +144,12 @@ impl Settings {
             self.picked(other)
         };
         let met = picked.is_some_and(|picked| options.contains(&picked));
+        // AODSchedule keeps both times, faint while the sun decides.
+        let toggle = toggle || key == "lockdisplay.schedule.mode";
         // Lawnchair folds the background's rows away with it.
-        let faint = toggle && options == [1] && key != "dock.plate";
+        let faint = toggle
+            && (options == [1] || key == "lockdisplay.schedule.mode")
+            && key != "dock.plate";
         depends(self.row_standing(other), faint, met)
     }
 
@@ -571,7 +575,9 @@ impl Settings {
             Kind::Opens if item.key == "security.pin" => {
                 self.ask_pin_page(PinGoal::Change, window, cx)
             }
-            Kind::Opens if item.key == "statusbar.customcarrier" => self.ask_text(item, window, cx),
+            Kind::Opens if ["statusbar.customcarrier", "lockdisplay.text"].contains(&item.key) => {
+                self.ask_text(item, window, cx)
+            }
             Kind::Opens if item.key == "homescreen.clear" => self.ask_clear_home(cx),
             Kind::Opens if item.key == "display.width" => self.ask_width(window, cx),
             Kind::Opens if item.key == "statusbar.logo.image" => {

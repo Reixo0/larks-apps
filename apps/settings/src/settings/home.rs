@@ -169,7 +169,8 @@ impl Settings {
                     let glyph = (page.icon, Lead::of(page.id));
                     let row = self.nav_row(item.key, glyph, item.title, place, ends);
                     self.live(row, layer.live(), cx, move |this, window, cx| {
-                        this.open(Screen::Page(page), window, cx)
+                        this.open(Screen::Page(page), window, cx);
+                        this.highlight_row(page, item.key, cx);
                     })
                 }),
             );

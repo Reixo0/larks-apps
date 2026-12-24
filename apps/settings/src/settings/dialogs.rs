@@ -143,6 +143,7 @@ impl Settings {
                     .child(self.dialog_card(dialog, cx)),
             );
         }
+        layers.extend(self.flash_shown());
         layers
     }
 
@@ -418,6 +419,7 @@ impl Settings {
                     .child(self.answers("Rename", named, cx))
             }
             Dialog::Calibrate { now, .. } => self.calibration_dialog(island, *now, cx),
+            Dialog::Flash { picked } => self.flash_dialog(island, *picked, cx),
             Dialog::Color {
                 item,
                 old,
@@ -572,7 +574,7 @@ impl Settings {
 
     /// One of a dialog's answers: a pill filled with the accent for what the
     /// dialog is for, an outlined one for the others.
-    fn dialog_button(
+    pub(super) fn dialog_button(
         &self,
         id: &'static str,
         label: impl Into<SharedString>,
@@ -774,6 +776,7 @@ impl Settings {
             Dialog::HotspotPassword => self.submit_hotspot_password(window, cx),
             Dialog::Dns { options, picked } => self.submit_dns(picked, options.len(), window, cx),
             Dialog::Color { .. } => self.submit_hex(cx),
+            Dialog::Flash { picked } => self.keep_flash_color(picked, window, cx),
             Dialog::Calibrate { now, .. } => {
                 self.keep_calibration(now, cx);
                 // It is the one to go back to now.

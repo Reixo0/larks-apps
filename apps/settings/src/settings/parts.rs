@@ -393,16 +393,18 @@ impl Settings {
 
     /// `row` as a card of a run, its corners round where the run ends.
     pub(super) fn card(&self, row: Stateful<Div>, (first, last): (bool, bool)) -> Stateful<Div> {
-        let corner = |end: bool| {
-            if end {
-                px(self.look.group_radius())
-            } else {
-                dp(CARD_CORNER).min(px(self.look.group_radius()))
-            }
-        };
         row.bg(solid(self.look.palette.raised))
-            .rounded_t(corner(first))
-            .rounded_b(corner(last))
+            .rounded_t(self.card_corner(first))
+            .rounded_b(self.card_corner(last))
+    }
+
+    /// A card's corners at an end of its run, or inside it.
+    pub(super) fn card_corner(&self, end: bool) -> gpui::Pixels {
+        if end {
+            px(self.look.group_radius())
+        } else {
+            dp(CARD_CORNER).min(px(self.look.group_radius()))
+        }
     }
 
     /// A row that cannot be changed now: what it says is faint, on a card as

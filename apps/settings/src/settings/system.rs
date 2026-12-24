@@ -31,6 +31,8 @@ const MORNING: i64 = 6 * 60;
 /// Where the time of day a row asks for is kept, and what it starts as.
 fn daily(key: &str) -> Option<(&'static str, i64)> {
     Some(match key {
+        "lockdisplay.schedule.start" => ("lockScreen.alwaysOnStart", EVENING),
+        "lockdisplay.schedule.end" => ("lockScreen.alwaysOnEnd", MORNING),
         "display.dark.start" => ("display.darkStart", EVENING),
         "display.dark.end" => ("display.darkEnd", MORNING),
         "display.nightlight.start" => ("display.nightLightStart", EVENING),
@@ -106,6 +108,9 @@ impl Settings {
             "display.rotation.use" => {
                 self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
             }
+            "notifications.silent" => {
+                self.kept("statusBar.iconLowPriority") != Some(&serde_json::Value::Bool(true))
+            }
             "display.dark.use" => self.larks.prefs().is_none_or(|prefs| prefs.dark),
             "accessibility.system.rotate" => {
                 self.kept("rotationLock.enabled") != Some(&serde_json::Value::Bool(true))
@@ -167,6 +172,20 @@ impl Settings {
                         larks::put(
                             document,
                             "notifications.lockPreview",
+                            serde_json::json!(shown),
+                        )
+                    },
+                    cx,
+                );
+            }
+            "notifications.silent" => {
+                let shown = self.own_on(item);
+                self.change(
+                    item.title,
+                    move |document| {
+                        larks::put(
+                            document,
+                            "statusBar.iconLowPriority",
                             serde_json::json!(shown),
                         )
                     },
@@ -337,6 +356,36 @@ impl Settings {
                 1 => tr("1 app hidden").into(),
                 count => fill("{count} apps hidden", &[("count", &count.to_string())]).into(),
             }),
+            "notifications.cooldown" => self.on_shown("notifications.cooldown.use"),
+            "notifications.flash" | "accessibility.flash" => {
+                let on = ["notifications.cameraFlash", "notifications.screenFlash"]
+                    .iter()
+                    .any(|path| self.kept(path) == Some(&Value::Bool(true)));
+                Some(if on { "On" } else { "Off" }.into())
+            }
+            "notifications.flash.screen" => Some(self.flash_color().1.into()),
+            "lockdisplay.text" => Some(
+                match self.kept("lockScreen.text").and_then(Value::as_str) {
+                    Some(text) if !text.is_empty() => text.to_owned().into(),
+                    _ => "None".into(),
+                },
+            ),
+            "lockdisplay.schedule" => {
+                Some(self.shown(catalog::find("lockdisplay.schedule.mode")?))
+            }
+            "lockdisplay.schedule.start" | "lockdisplay.schedule.end" => {
+                let start = item.key.ends_with("start");
+                let mode = self.picked(catalog::find("lockdisplay.schedule.mode")?);
+                Some(match (mode, start) {
+                    (Some(1 | 2), true) => "Sunset".into(),
+                    (Some(1 | 3), false) => "Sunrise".into(),
+                    (Some(2..=4), _) => {
+                        let (path, start) = daily(item.key)?;
+                        self.minutes_shown(path, start).into()
+                    }
+                    _ => "-".into(),
+                })
+            }
             "display.dark" => self.schedule_shown("display.dark.use", "display.dark"),
             "display.nightlight" => {
                 self.schedule_shown("display.nightlight.use", "display.nightLight")
@@ -351,6 +400,7 @@ impl Settings {
     /// Opens the time zones, or asks for the date or the time.
     pub(super) fn own_open(&mut self, item: &Item, window: &mut Window, cx: &mut Context<Self>) {
         match item.key {
+            "notifications.flash.screen" => self.ask_flash_color(cx),
             "display.rate.minimum" => self.choose_minimum_rate(cx),
             "display.rate.peak" => self.choose_rate(cx),
             "general.accent" => self.open_aside(Screen::Colors, window, cx),

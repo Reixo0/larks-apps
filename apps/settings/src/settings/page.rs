@@ -124,6 +124,7 @@ impl Settings {
                 let (said, intro) = if on_pill { (said, None) } else { (None, said) };
                 let switch = self.main_switch(item.key, item.title, said, self.on(item));
                 let switch = self.live(switch, live, cx, move |this, _, cx| this.flip(item, cx));
+                let switch = self.highlighted(item.key, switch, None, layer);
                 div()
                     .children(intro.map(|said| self.intro(said)))
                     .child(switch)
@@ -289,15 +290,13 @@ impl Settings {
                             .child(track.flex_1().min_w_0())
                             .child(self.nudge(key, Icon::Add, live, more, cx, slide.clone())),
                     )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .child(
-                                self.nudge(key, Icon::Reset, live && changed, start, cx, slide)
-                                    .when(!changed, |reset| reset.opacity(FAINT)),
-                            ),
-                    )
+                    // Evolver's have a way back; Android's own page has not.
+                    .children((!key.starts_with("lockdisplay.")).then(|| {
+                        div().flex().justify_end().child(
+                            self.nudge(key, Icon::Reset, live && changed, start, cx, slide)
+                                .when(!changed, |reset| reset.opacity(FAINT)),
+                        )
+                    }))
             }
         }
     }
@@ -405,11 +404,12 @@ impl Settings {
                 source => source.changes(),
             };
         let row = self.setting_row(item, (first, last), layer.live() && changes, cx);
-        if changes {
+        let row = if changes {
             row
         } else {
             self.faint((item.key, 0usize), row, (first, last))
-        }
+        };
+        self.highlighted(item.key, row, Some((first, last)), layer)
     }
 
     fn setting_row(
