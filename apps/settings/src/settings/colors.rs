@@ -83,8 +83,10 @@ impl Settings {
             .border(dp(1.))
             .border_color(solid(self.look.palette.secondary))
             .bg(paint(self.color_of(item)));
-        // EvolutionX says the seed by its number.
-        let detail = if item.key == "themes.monet.seed" {
+        // EvolutionX says the seed and the cutout ring's by their numbers.
+        let detail = if item.key == "themes.monet.seed"
+            || item.key.starts_with("statusbar.cutout.")
+        {
             Some(format!("#{:06X}", self.color_of(item) & 0x00ff_ffff).into())
         } else {
             self.detail(item)

@@ -2685,160 +2685,56 @@ Page {
             icon: Icon::Settings,
             summary: "Show a progress ring around the camera cutout",
             content: Content::Settings(&[
-                lead(&[
-                    item(
-                        "statusbar.cutout.on",
-                        "Cutout progress ring",
-                        Kind::Toggle(false),
-                    )
-                    .detail("Show a progress ring around the camera cutout")
-                    .larks("statusBar.cutoutProgress"),
-                    item(
-                        "statusbar.cutout.colormode",
-                        "Ring color mode",
-                        Kind::Choice(&["Accent", "Rainbow", "Custom"], 0),
-                    )
-                    .from(Source::Numbers("statusBar.cutoutRingColorMode", &[0, 1, 2]))
-                    .only("statusbar.cutout.on", &[1]),
-                    item(
-                        "statusbar.cutout.color",
-                        "Ring color",
-                        Kind::Color(0xff2196f3),
-                    )
-                    .from(Source::Color("statusBar.cutoutRingColor"))
-                    .only("statusbar.cutout.colormode", &[2]),
-soon("statusbar.cutout.errorcolor", "Error color").detail("#F44336"),
-soon("statusbar.cutout.flashcolor", "Finish flash color").detail("#FFFFFF"),
-                    item(
-                        "statusbar.cutout.opacity",
-                        "Ring opacity",
-                        Kind::Slider(0.9),
-                    )
-                    .from(Source::Range("statusBar.cutoutOpacity", 0.0, 100.0))
-                    .only("statusbar.cutout.on", &[1]),
-                    item(
-                        "statusbar.cutout.stroke",
-                        "Stroke width",
-                        Kind::Slider(0.2),
-                    )
-                    .from(Source::Range("statusBar.cutoutStrokeWidth", 5.0, 80.0))
-                    .only("statusbar.cutout.on", &[1]),
-item("statusbar.cutout.gap", "Ring gap", Kind::Slider(0.5)).fixed(),
-                ]),
-                section(
-                    "Sources",
-                    &[
-                        item(
-                            "statusbar.cutout.charging",
-                            "Charging ring",
-                            Kind::Toggle(true),
-                        )
-                        .detail("Show battery level as a ring while charging")
-                        .larks("statusBar.cutoutChargingRing")
-                        .only("statusbar.cutout.on", &[1]),
-soon_switch("statusbar.cutout.pulse", "Charging pulse", false).detail("Animate a repeating pulse from the center outward while charging"),
-                        item(
-                            "statusbar.cutout.battery",
-                            "Battery indicator ring",
-                            Kind::Toggle(false),
-                        )
-                        .detail("Always show battery level as a ring")
-                        .larks("statusBar.cutoutBatteryRing")
-                        .only("statusbar.cutout.on", &[1]),
-                        item(
-                            "statusbar.cutout.music",
-                            "Music ring",
-                            Kind::Toggle(false),
-                        )
-                        .detail("Track media playback progress around the cutout")
-                        .larks("statusBar.cutoutMusicRing")
-                        .only("statusbar.cutout.on", &[1]),
-soon("statusbar.cutout.musiccolor", "Music ring color mode").detail("Accent"),
-                    ],
-                ),
-                section(
-                    "Appearance",
-                    &[
-                        item(
-                            "statusbar.cutout.clockwise",
-                            "Clockwise direction",
-                            Kind::Toggle(true),
-                        )
-                        .detail("Fill the ring clockwise; disable for counter-clockwise")
-                        .larks("statusBar.cutoutClockwise")
-                        .only("statusbar.cutout.on", &[1]),
-soon_switch("statusbar.cutout.mintime", "Minimum display time", false).detail("Keep the ring visible for a minimum duration so brief downloads don't flash"),
-soon("statusbar.cutout.easing", "Progress easing").detail("Linear"),
-                        item(
-                            "statusbar.cutout.bgring",
-                            "Show background ring",
-                            Kind::Toggle(true),
-                        )
-                        .detail("Draw a faint full ring behind the progress arc")
-                        .larks("statusBar.cutoutBgRing")
-                        .only("statusbar.cutout.on", &[1]),
-soon("statusbar.cutout.bgcolor", "Background ring color").detail("#808080"),
-item("statusbar.cutout.bgopacity", "Background ring opacity", Kind::Slider(0.3)).fixed(),
-                        item(
-                            "statusbar.cutout.glow",
-                            "Glow effect",
-                            Kind::Toggle(false),
-                        )
-                        .detail("Add a halo around the progress ring")
-                        .larks("statusBar.cutoutGlow")
-                        .only("statusbar.cutout.on", &[1]),
-item("statusbar.cutout.glowradius", "Glow radius", Kind::Slider(0.4)).fixed(),
-soon("statusbar.cutout.finish", "Finish animation style").detail("Pop"),
-soon_switch("statusbar.cutout.flash", "Flash on finish", false).detail("Briefly flash the ring with the finish color when complete"),
-soon_switch("statusbar.cutout.finishpulse", "Completion pulse", false).detail("Brief brightness pulse before the finish animation"),
-                        item(
-                            "statusbar.cutout.percent",
-                            "Show percentage",
-                            Kind::Toggle(false),
-                        )
-                        .detail("Display progress percentage inside the ring")
-                        .larks("statusBar.cutoutShowPercent")
-                        .only("statusbar.cutout.on", &[1]),
-item("statusbar.cutout.percentsize", "Percentage text size", Kind::Slider(0.5)).fixed(),
-soon_switch("statusbar.cutout.percentbold", "Bold percentage", false),
-soon("statusbar.cutout.percentplace", "Percentage position").detail("Right"),
-soon_switch("statusbar.cutout.filename", "Show filename", false).detail("Display the name of the file being downloaded"),
-                    ],
-                ),
-                section(
-                    "Ring geometry",
-                    &[
-                        item(
-                            "statusbar.cutout.scalex",
-                            "Horizontal scale",
-                            Kind::Slider(0.2),
-                        )
-                        .from(Source::Range("statusBar.cutoutScaleX", 500.0, 3000.0))
-                        .only("statusbar.cutout.on", &[1]),
-                        item(
-                            "statusbar.cutout.scaley",
-                            "Vertical scale",
-                            Kind::Slider(0.2),
-                        )
-                        .from(Source::Range("statusBar.cutoutScaleY", 500.0, 3000.0))
-                        .only("statusbar.cutout.on", &[1]),
-                        item(
-                            "statusbar.cutout.offsetx",
-                            "Horizontal offset",
-                            Kind::Slider(0.5),
-                        )
-                        .from(Source::Range("statusBar.cutoutOffsetX", -200.0, 200.0))
-                        .only("statusbar.cutout.on", &[1]),
-                        item(
-                            "statusbar.cutout.offsety",
-                            "Vertical offset",
-                            Kind::Slider(0.5),
-                        )
-                        .from(Source::Range("statusBar.cutoutOffsetY", -200.0, 200.0))
-                        .only("statusbar.cutout.on", &[1]),
-soon_switch("statusbar.cutout.pill", "Pill mode", false).detail("Use a pill-shaped path for elongated cutouts"),
-                    ],
-                ),
+lead(&[item("statusbar.cutout.on", "Cutout progress ring", Kind::Toggle(false)).detail("Show a progress ring around the camera cutout").larks("statusBar.cutoutProgress"),
+item("statusbar.cutout.colormode", "Ring color mode", Kind::Choice(&["Accent", "Rainbow", "Custom"], 0)).from(Source::Numbers("statusBar.cutoutRingColorMode", &[0, 1, 2])).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.color", "Ring color", Kind::Color(0xff2196f3)).from(Source::Color("statusBar.cutoutRingColor")).only("statusbar.cutout.colormode", &[2]),
+item("statusbar.cutout.errorcolor", "Error color", Kind::Color(0xfff44336)).from(Source::Color("statusBar.cutoutErrorColor")).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.flashcolor", "Finish flash color", Kind::Color(0xffffffff)).from(Source::Color("statusBar.cutoutFlashColor")).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.opacity", "Ring opacity", Kind::Slider(0.9)).from(Source::Range("statusBar.cutoutOpacity", 0.0, 100.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.stroke", "Stroke width", Kind::Slider(0.2)).from(Source::Range("statusBar.cutoutStrokeWidth", 5.0, 80.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.gap", "Ring gap", Kind::Slider(0.16)).from(Source::Range("statusBar.cutoutRingGap", 1000.0, 2000.0)).only("statusbar.cutout.on", &[1])]),
+section("Battery ring", &[item("statusbar.cutout.battery", "Battery indicator ring", Kind::Toggle(false)).detail("Show battery level as a ring around the cutout when charging or fully charged").larks("statusBar.cutoutBatteryRing").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.charging", "Charging ring", Kind::Toggle(true)).detail("Show battery level as a ring around the cutout while charging").larks("statusBar.cutoutChargingRing").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.pulse", "Charging pulse", Kind::Toggle(true)).detail("Animate a repeating pulse from the center outward while charging").larks("statusBar.cutoutChargingPulse").only("statusbar.cutout.charging", &[1])]),
+section("Music ring", &[item("statusbar.cutout.music", "Music ring", Kind::Toggle(false)).detail("Show a visualizer ring tracking media playback progress").larks("statusBar.cutoutMusicRing").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.musiccolor", "Color mode", Kind::Choice(&["Album icon color", "System accent", "Album art", "Custom color"], 0)).from(Source::Numbers("statusBar.cutoutMusicColorMode", &[0, 1, 2, 3])).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.musiccustom", "Custom color", Kind::Color(0xff9c27b0)).from(Source::Color("statusBar.cutoutMusicColor")).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.musicopacity", "Ring opacity", Kind::Slider(0.85)).from(Source::Range("statusBar.cutoutMusicOpacity", 0.0, 100.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.musicstroke", "Stroke width", Kind::Slider(0.2)).from(Source::Range("statusBar.cutoutMusicStrokeWidth", 5.0, 80.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.musicclockwise", "Clockwise direction", Kind::Toggle(true)).larks("statusBar.cutoutMusicClockwise").only("statusbar.cutout.on", &[1])]),
+section("Behavior", &[item("statusbar.cutout.clockwise", "Clockwise direction", Kind::Toggle(true)).detail("Fill the ring clockwise; disable for counter-clockwise").larks("statusBar.cutoutClockwise").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.mintime", "Minimum display time", Kind::Toggle(true)).detail("Keep the ring visible for a minimum duration so brief downloads don't flash").larks("statusBar.cutoutMinimumTime").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.minms", "Minimum duration", Kind::Slider(0.137931)).from(Source::Range("statusBar.cutoutMinimumMs", 100.0, 3000.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.easing", "Progress easing", Kind::Choice(&["Linear", "Accelerate", "Decelerate", "Ease in\u{2013}out"], 0)).from(Source::Numbers("statusBar.cutoutEasing", &[0, 1, 2, 3])).only("statusbar.cutout.on", &[1])]),
+section("Background ring", &[item("statusbar.cutout.bgring", "Show background ring", Kind::Toggle(true)).detail("Draw a faint full ring behind the progress arc").larks("statusBar.cutoutBgRing").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.bgcolor", "Background ring color", Kind::Color(0xff808080)).from(Source::Color("statusBar.cutoutBgRingColor")).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.bgopacity", "Background ring opacity", Kind::Slider(0.3)).from(Source::Range("statusBar.cutoutBgRingOpacity", 0.0, 100.0)).only("statusbar.cutout.on", &[1])]),
+section("Glow effect", &[item("statusbar.cutout.glow", "Glow effect", Kind::Toggle(false)).detail("Add a halo around the progress ring").larks("statusBar.cutoutGlow").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.glowradius", "Glow radius", Kind::Slider(0.214286)).from(Source::Range("statusBar.cutoutGlowRadius", 10.0, 150.0)).only("statusbar.cutout.on", &[1])]),
+section("Finish animation", &[item("statusbar.cutout.finish", "Finish animation style", Kind::Choice(&["Pop", "Segmented cascade", "Snap (instant)"], 0)).from(Source::Numbers("statusBar.cutoutFinishStyle", &[0, 1, 2])).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.hold", "Hold duration", Kind::Slider(0.25)).from(Source::Range("statusBar.cutoutFinishHoldMs", 0.0, 2000.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.exit", "Exit duration", Kind::Slider(0.25)).from(Source::Range("statusBar.cutoutFinishExitMs", 0.0, 2000.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.flash", "Flash on finish", Kind::Toggle(true)).detail("Briefly flash the ring with the finish color when complete").larks("statusBar.cutoutFinishFlash").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.finishpulse", "Completion pulse", Kind::Toggle(true)).detail("Brief brightness pulse before the finish animation").larks("statusBar.cutoutFinishPulse").only("statusbar.cutout.on", &[1])]),
+section("Ring geometry", &[item("statusbar.cutout.pill", "Pill mode", Kind::Toggle(false)).detail("Use a pill-shaped path for elongated cutouts").larks("statusBar.cutoutPill").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.scalex", "Horizontal scale", Kind::Slider(0.2)).from(Source::Range("statusBar.cutoutScaleX", 500.0, 3000.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.scaley", "Vertical scale", Kind::Slider(0.2)).from(Source::Range("statusBar.cutoutScaleY", 500.0, 3000.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.offsetx", "Horizontal offset", Kind::Slider(0.5)).from(Source::Range("statusBar.cutoutOffsetX", -200.0, 200.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.offsety", "Vertical offset", Kind::Slider(0.5)).from(Source::Range("statusBar.cutoutOffsetY", -200.0, 200.0)).only("statusbar.cutout.on", &[1])]),
+section("Labels", &[item("statusbar.cutout.percent", "Show percentage", Kind::Toggle(false)).detail("Display download progress as a percentage").larks("statusBar.cutoutShowPercent").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.percentsize", "Percentage text size", Kind::Slider(0.142857)).from(Source::Range("statusBar.cutoutPercentSize", 60.0, 200.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.percentbold", "Bold percentage", Kind::Toggle(true)).larks("statusBar.cutoutPercentBold").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.percentplace", "Percentage position", Kind::Choice(&["Right", "Left", "Top", "Bottom", "Top right", "Top left", "Bottom right", "Bottom left"], 0)).from(Source::Numbers("statusBar.cutoutPercentPosition", &[0, 1, 2, 3, 4, 5, 6, 7])).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.filename", "Show filename", Kind::Toggle(false)).detail("Display the name of the file being downloaded").larks("statusBar.cutoutShowFilename").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.filenamesize", "Filename text size", Kind::Slider(0.153846)).from(Source::Range("statusBar.cutoutFilenameSize", 50.0, 180.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.filenamebold", "Bold filename", Kind::Toggle(false)).larks("statusBar.cutoutFilenameBold").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.filenameplace", "Filename position", Kind::Choice(&["Right", "Left", "Top", "Bottom", "Top right", "Top left", "Bottom right", "Bottom left"], 4)).from(Source::Numbers("statusBar.cutoutFilenamePosition", &[0, 1, 2, 3, 4, 5, 6, 7])).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.filenamelength", "Max filename length", Kind::Slider(0.272727)).from(Source::Range("statusBar.cutoutFilenameLength", 5.0, 60.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.filenamecut", "Filename truncation", Kind::Choice(&["Middle", "Start", "End"], 0)).from(Source::Numbers("statusBar.cutoutFilenameTruncation", &[0, 1, 2])).only("statusbar.cutout.on", &[1])]),
+section("Download count badge", &[item("statusbar.cutout.badge", "Show download count badge", Kind::Toggle(false)).detail("Show a badge with the number of active downloads").larks("statusBar.cutoutBadge").only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.badgesize", "Badge text size", Kind::Slider(0.333333)).from(Source::Range("statusBar.cutoutBadgeSize", 60.0, 180.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.badgex", "Badge horizontal offset", Kind::Slider(0.5)).from(Source::Range("statusBar.cutoutBadgeOffsetX", -100.0, 100.0)).only("statusbar.cutout.on", &[1]),
+item("statusbar.cutout.badgey", "Badge vertical offset", Kind::Slider(0.5)).from(Source::Range("statusBar.cutoutBadgeOffsetY", -100.0, 100.0)).only("statusbar.cutout.on", &[1])]),
             ]),
         },
 ),
@@ -3842,6 +3738,42 @@ pub fn whole_steps(key: &str) -> Option<(f32, f32, f32, &'static str)> {
     match key {
         _ if key.starts_with("statusbar.pad") => Some((low, high, 1.0, "dp")),
         "display.dim.intensity" | "dock.radius" => Some((low, high, 1.0, "dp")),
+        "statusbar.cutout.opacity"
+        | "statusbar.cutout.musicopacity"
+        | "statusbar.cutout.bgopacity" => {
+            Some((low, high, 1.0, "%"))
+        }
+        "statusbar.cutout.stroke"
+        | "statusbar.cutout.musicstroke"
+        | "statusbar.cutout.glowradius"
+        | "statusbar.cutout.offsetx"
+        | "statusbar.cutout.offsety"
+        | "statusbar.cutout.badgex"
+        | "statusbar.cutout.badgey" => {
+            Some((low, high, 5.0, "(\u{d7}0.1 dp)"))
+        }
+        "statusbar.cutout.gap" => {
+            Some((low, high, 10.0, "(\u{d7}0.001)"))
+        }
+        "statusbar.cutout.minms" => {
+            Some((low, high, 100.0, "ms"))
+        }
+        "statusbar.cutout.hold"
+        | "statusbar.cutout.exit" => {
+            Some((low, high, 50.0, "ms"))
+        }
+        "statusbar.cutout.scalex"
+        | "statusbar.cutout.scaley" => {
+            Some((low, high, 50.0, "(\u{d7}0.001)"))
+        }
+        "statusbar.cutout.percentsize"
+        | "statusbar.cutout.filenamesize"
+        | "statusbar.cutout.badgesize" => {
+            Some((low, high, 5.0, "(\u{d7}0.1 sp)"))
+        }
+        "statusbar.cutout.filenamelength" => {
+            Some((low, high, 1.0, ""))
+        }
         _ if key.starts_with("dock.margin") => Some((low, high, 5.0, "px")),
         _ if key.starts_with("sound.vibration.custom") => Some((low, high, 100.0, "ms")),
         "statusbar.traffic.threshold" => Some((low, high, 10.0, "KB/s")),
