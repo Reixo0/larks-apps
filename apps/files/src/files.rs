@@ -9,6 +9,7 @@
 mod dialogs;
 mod drawer;
 mod draw;
+mod pick;
 mod viewer;
 
 use std::cell::RefCell;
@@ -34,8 +35,10 @@ use crate::moves::{self, Change, Shown, Shuffle, Way};
 use crate::ops::{Bin, Binned};
 use crate::places::{self, Place};
 use crate::prefs::Prefs;
+use crate::picker::Ask;
 use crate::{archive, jobs, open, ops, pictures};
 use dialogs::Dialog;
+use pick::Picker;
 use viewer::Viewer;
 
 actions!(files, [Back]);
@@ -103,6 +106,8 @@ pub enum Menu {
     Selection,
     New,
     Sort,
+    /// The kinds of file an app takes, and what else it asks.
+    Filter,
 }
 
 /// What the row at the bottom holds.
@@ -193,6 +198,8 @@ pub struct Files {
     wanted: async_channel::Sender<Entry>,
     /// The bin's things by where they are in it.
     binned: HashMap<PathBuf, Binned>,
+    /// Set in a window an app opened to choose files.
+    picker: Option<Picker>,
     _tasks: Vec<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -288,6 +295,7 @@ impl Files {
             thumbnails: HashMap::new(),
             wanted,
             binned: HashMap::new(),
+            picker: None,
             _tasks: vec![
                 cx.spawn(async move |this, cx| Self::follow_settings(this, cx).await),
                 cx.spawn(async move |this, cx| Self::follow_folder(this, cx).await),
@@ -320,6 +328,9 @@ impl Files {
                 this.field.update(cx, |field, cx| field.restyle(&look, cx));
                 if let Some(search) = &this.search {
                     search.input.update(cx, |field, cx| field.restyle(&look, cx));
+                }
+                if let Some(picker) = &this.picker {
+                    picker.name.update(cx, |field, cx| field.restyle(&look, cx));
                 }
                 this.look = look;
                 cx.notify();
@@ -451,6 +462,20 @@ impl Files {
         self.moves.page = None;
     }
 
+    /// Shows the folder `path` is in, with `path` selected.
+    pub fn show_in_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(folder) = path.parent().filter(|_| ops::exists(&path)).map(Path::to_owned) else {
+            return self.show(path, window, cx);
+        };
+        self.close_over(window, cx);
+        self.screens.truncate(1);
+        self.go(At::Folder(folder), cx);
+        self.moves.page = None;
+        self.selected.insert(path.clone());
+        let id = self.screen().id;
+        self.reveal(id, vec![path], cx);
+    }
+
     /// Closes everything that lies over the screen.
     fn close_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settle();
@@ -481,7 +506,7 @@ impl Files {
             self.settle();
             self.load(cx);
         } else {
-            window.remove_window();
+            self.leave(window, cx);
         }
         cx.notify();
     }
@@ -503,7 +528,8 @@ impl Files {
                     let mut binned = None;
                     let mut stamp = None;
                     let entries = match &at {
-                        At::Home => Ok(places::recent(&folders, None, RECENT)),
+                        // Which of them show is for later: an app may take only some.
+                        At::Home => Ok(places::recent(&folders, None, 200)),
                         At::Recent => Ok(places::recent(&folders, None, 200)),
                         At::Kind(kind) => Ok(places::recent(&folders, Some(*kind), MOST)),
                         At::Folder(path) => {
@@ -553,6 +579,7 @@ impl Files {
             self.binned = binned;
         }
         let prefs = self.prefs;
+        let ask = self.picker.as_ref().map(|picker| &picker.ask);
         let top = self.screen().id;
         let Some(screen) = self.screens.iter_mut().find(|screen| screen.id == id) else {
             return;
@@ -570,7 +597,7 @@ impl Files {
             }
         }
         let old = screen.shown.clone();
-        screen.arrange(&prefs);
+        screen.arrange(&prefs, ask);
         let first = !std::mem::replace(&mut screen.read, true);
         // A page that is read as it slides in just has its entries.
         if id == top && !(first && self.moves.page.is_some()) {
@@ -597,15 +624,21 @@ impl Files {
     }
 
     fn set_prefs(&mut self, prefs: Prefs, cx: &mut Context<Self>) {
-        let old = self.screen().shown.clone();
         self.prefs = prefs;
+        self.arrange_all(cx);
+        cx.background_spawn(async move { prefs.save() }).detach();
+    }
+
+    /// Lists what is there again, by other rules.
+    fn arrange_all(&mut self, cx: &mut Context<Self>) {
+        let old = self.screen().shown.clone();
+        let ask = self.picker.as_ref().map(|picker| &picker.ask);
         for screen in &mut self.screens {
-            screen.arrange(&prefs);
+            screen.arrange(&self.prefs, ask);
         }
         self.shuffle(&old);
         let shown: HashSet<PathBuf> = self.shown().iter().map(|entry| entry.path.clone()).collect();
         self.selected.retain(|path| shown.contains(path));
-        cx.background_spawn(async move { prefs.save() }).detach();
         cx.notify();
     }
 
@@ -665,6 +698,10 @@ impl Files {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(search) = &mut this.search {
+                    let mut found = found;
+                    if let Some(picker) = &this.picker {
+                        found.retain(|entry| picker.ask.lists(entry));
+                    }
                     search.found = Rc::new(found);
                     search.looking = None;
                     let there: HashSet<&PathBuf> = search.found.iter().map(|entry| &entry.path).collect();
@@ -685,7 +722,8 @@ impl Files {
     }
 
     fn select_all(&mut self, cx: &mut Context<Self>) {
-        self.selected = self.shown().iter().map(|entry| entry.path.clone()).collect();
+        self.selected =
+            self.shown().iter().filter(|entry| self.selectable(entry)).map(|entry| entry.path.clone()).collect();
         self.menu = None;
         cx.notify();
     }
@@ -701,7 +739,13 @@ impl Files {
     /// A tap on `entry`.
     fn tap(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
         if !self.selected.is_empty() {
-            return self.toggle(&entry.path, cx);
+            if self.selectable(&entry) {
+                self.toggle(&entry.path, cx);
+            }
+            return;
+        }
+        if self.picker.is_some() && !entry.is_folder() {
+            return self.picked(entry, window, cx);
         }
         // What is in the bin is put back before it is used.
         if self.screen().at == At::Bin && self.search.is_none() {
@@ -1077,6 +1121,8 @@ impl Files {
         }
         match (self.selected.is_empty(), &self.search, &self.screen().at) {
             (false, None, At::Bin) => Some(Dock::Binned),
+            (false, None, _) if self.picker.is_some() => Some(Dock::Tools),
+            (false, ..) if self.picker.is_some() => None,
             (false, ..) => Some(Dock::Selection),
             (true, None, _) => Some(Dock::Tools),
             (true, Some(_), _) => None,
@@ -1164,11 +1210,17 @@ impl Files {
             || moves.viewer.running(now)
             || moves.bars.way.running(now)
             || matches!(&self.viewer, Some(Viewer::Picture { offset, .. }) if offset.running(now))
+            || self.picker.as_ref().is_some_and(|picker| picker.risen.running(now))
             || self.toast.as_ref().is_some_and(|(toast, _)| toast.animating(now))
     }
 
     /// How high what stays at the bottom is, for what lies over it.
     fn floor(&self) -> f32 {
+        self.base() + if self.picker.is_some() { mobile::dp(pick::BAR) } else { 0.0 }
+    }
+
+    /// How high the row or the keyboard is.
+    fn base(&self) -> f32 {
         if self.docked().is_some() {
             mobile::GESTURE_INSET + mobile::dp(draw::DOCK)
         } else {
@@ -1178,16 +1230,20 @@ impl Files {
 }
 
 impl Screen {
-    fn arrange(&mut self, prefs: &Prefs) {
+    fn arrange(&mut self, prefs: &Prefs, ask: Option<&Ask>) {
         let mut shown: Vec<Entry> = self
             .all
             .iter()
             .filter(|entry| prefs.hidden || !entry.hidden)
+            .filter(|entry| ask.is_none_or(|ask| ask.lists(entry)))
             .cloned()
             .collect();
         // The others come in an order of their own: the newest first.
         if matches!(self.at, At::Folder(_)) {
             entries::arrange(&mut shown, prefs.sort, prefs.reversed);
+        }
+        if self.at == At::Home {
+            shown.truncate(RECENT);
         }
         self.shown = Rc::new(shown);
     }

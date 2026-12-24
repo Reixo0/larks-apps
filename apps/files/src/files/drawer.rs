@@ -138,7 +138,9 @@ impl Files {
             .child(self.place("drawer-recent", (Icon::Recent, 0x80DA88, 0xBEEFBB, 0x00522C), "Recent", At::Recent, cx))
             .child(rule())
             .child(div().h(dp(10.)).flex_none())
-            .child(self.place("drawer-bin", (Icon::Delete, grey.0, grey.1, grey.2), "Bin", At::Bin, cx))
+            .when(self.picker.is_none(), |list| {
+                list.child(self.place("drawer-bin", (Icon::Delete, grey.0, grey.1, grey.2), "Bin", At::Bin, cx))
+            })
             .child(self.place(
                 "drawer-system",
                 (Icon::Storage, grey.0, grey.1, grey.2),

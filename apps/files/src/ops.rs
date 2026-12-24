@@ -75,6 +75,20 @@ pub fn free_name(folder: &Path, name: &str, is_folder: bool) -> PathBuf {
         .expect("some number is free")
 }
 
+/// Where each of `names` can go in `folder`, clear of the others too.
+pub fn free_names(folder: &Path, names: &[String]) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for name in names {
+        let path = std::iter::once(name.clone())
+            .chain((1..).map(|number| numbered(name, number, false)))
+            .map(|name| folder.join(name))
+            .find(|path| !exists(path) && !paths.contains(path))
+            .expect("some number is free");
+        paths.push(path);
+    }
+    paths
+}
+
 fn c_path(path: &Path) -> io::Result<CString> {
     CString::new(path.as_os_str().as_bytes()).map_err(|_| other("Bad name"))
 }
@@ -639,5 +653,15 @@ pub mod tests {
         bin.erase(&binned.path).unwrap();
         assert!(bin.list().is_empty());
         assert_eq!(place.read("b"), "b");
+    }
+
+    #[test]
+    fn names_that_are_taken_or_alike_get_numbers() {
+        let place = Place::new("free-names");
+        place.file("a.txt", "");
+        let names = ["a.txt", "b.txt", "b.txt"].map(str::to_owned);
+        let paths = free_names(&place.0, &names);
+        let names: Vec<_> = paths.iter().map(|path| path.file_name().unwrap().to_str().unwrap()).collect();
+        assert_eq!(names, ["a (1).txt", "b.txt", "b (1).txt"]);
     }
 }

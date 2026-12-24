@@ -38,7 +38,7 @@ const MENU_PAD: f32 = 8.0;
 
 /// A line of a menu: its name, whether it can be used, whether it is the
 /// choice made, and what it does.
-type Item = (&'static str, bool, bool, Rc<dyn Fn(&mut Files, &mut Window, &mut Context<Files>)>);
+pub(super) type Item = (SharedString, bool, bool, Rc<dyn Fn(&mut Files, &mut Window, &mut Context<Files>)>);
 
 /// The icon and colours of a kind: the tile in the dark and in the light
 /// appearance, and what is on it (Android's homepage colours).
@@ -174,7 +174,7 @@ impl Files {
     /// A tap opens or, once something is selected, selects; so does a hold.
     fn touchable(&self, element: Stateful<Div>, entry: &Entry, cx: &mut Context<Self>) -> Stateful<Div> {
         let pressed = self.ink().opacity(0.08);
-        let (tapped, held) = (entry.clone(), entry.path.clone());
+        let (tapped, held) = (entry.clone(), entry.clone());
         let this = cx.entity().downgrade();
         on_long_press(
             element
@@ -186,9 +186,12 @@ impl Files {
                 })),
             move |window, cx| {
                 let _ = this.update(cx, |this, cx| {
+                    if !this.selectable(&held) {
+                        return;
+                    }
                     // Selecting is not typing: the keyboard goes.
                     window.focus(&this.focus_handle, cx);
-                    this.toggle(&held, cx)
+                    this.toggle(&held.path, cx)
                 });
             },
         )
@@ -446,7 +449,8 @@ impl Files {
         let mut lines: Vec<AnyElement> = Vec::new();
         for (index, place) in places.iter().enumerate() {
             let (_, dark, light, ink) = looks(Kind::Folder);
-            let line = self.line_card(("place", index), index == 0, false, cx, At::Folder(place.path.clone()));
+            let last = self.picker.is_some() && index + 1 == places.len();
+            let line = self.line_card(("place", index), index == 0, last, cx, At::Folder(place.path.clone()));
             lines.push(
                 line.child(self.tile(Icon::Folder, dark, light, ink, 36.))
                     .child(div().flex_1().min_w_0().text_size(sp(16.)).child(say(place.name)))
@@ -466,12 +470,17 @@ impl Files {
                     .into_any_element(),
             );
         }
-        lines.push(
+        // What is in the bin is put back before it is used.
+        if self.picker.is_none() {
+            lines.push(
             self.line_card(("place", places.len()), places.is_empty(), true, cx, At::Bin)
                 .child(self.tile(Icon::Delete, 0xC7C7C7, 0xE3E3E3, 0x474747, 36.))
                 .child(div().flex_1().text_size(sp(16.)).child(say("Bin")))
                 .into_any_element(),
-        );
+            );
+        }
+        // Only a folder is wanted, or a place to save.
+        let folders = self.picking(|ask| ask.folders() || ask.saves());
         let recent = self.screen().shown.clone();
         let rows: Vec<_> = recent
             .iter()
@@ -486,11 +495,10 @@ impl Files {
             .pt(dp(8.))
             .pb(px(self.foot()))
             .child(storage)
-            .child(self.heading("Categories"))
-            .child(grid)
+            .when(!folders, |home| home.child(self.heading("Categories")).child(grid))
             .child(self.heading("Folders"))
             .child(div().px(dp(EDGE)).flex().flex_col().gap(dp(2.)).children(lines))
-            .when(!rows.is_empty(), |home| {
+            .when(!rows.is_empty() && !folders, |home| {
                 home.child(
                     div()
                         .flex()
@@ -563,11 +571,14 @@ impl Files {
             this.drawer = true;
             cx.notify();
         }))
-        .child(self.titles(self.title(), subtitle))
+        .child(self.titles(if self.picker.is_some() { self.picker_title() } else { self.title() }, subtitle))
         .child(self.button("more", Icon::More, ink, cx, |this, _, cx| this.open_menu(Menu::More, cx)))
+        .when(self.picker.is_some(), |bar| {
+            bar.child(self.button("leave", Icon::Close, ink, cx, |this, window, cx| this.leave(window, cx)))
+        })
     }
 
-    fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+    pub(super) fn open_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
         self.menu = (self.menu != Some(menu)).then_some(menu);
         cx.notify();
     }
@@ -746,14 +757,20 @@ impl Files {
         let screen = self.screen();
         let folder = self.folder().is_some() && screen.failed.is_none();
         let (home, bin) = (screen.at == At::Home, screen.at == At::Bin);
-        let some = !home && !screen.shown.is_empty();
+        let some = !home && !screen.shown.is_empty() && self.picking_several();
         let view = if self.prefs.grid { Icon::ViewList } else { Icon::ViewGrid };
         let tools: [(&'static str, Icon, bool, Act); 6] = [
             ("search", Icon::Search, !bin, |this, window, cx| this.start_search(window, cx)),
             ("view", view, !home, |this, _, cx| {
                 this.set_prefs(Prefs { grid: !this.prefs.grid, ..this.prefs }, cx)
             }),
-            ("new", Icon::Add, folder, |this, _, cx| this.open_menu(Menu::New, cx)),
+            ("new", Icon::Add, folder, |this, window, cx| {
+                if this.picker.is_some() {
+                    this.ask(Dialog::New { folder: true, fault: None }, "", window, cx)
+                } else {
+                    this.open_menu(Menu::New, cx)
+                }
+            }),
             ("refresh", Icon::Refresh, true, |this, _, cx| {
                 this.moves.spin = Some(this.look.tween(2 * moves::SLIDE));
                 this.refresh(cx);
@@ -867,10 +884,10 @@ impl Files {
         )
     }
 
-    fn pill(
+    pub(super) fn pill(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         ready: bool,
         cx: &mut Context<Self>,
         act: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
@@ -902,9 +919,9 @@ impl Files {
 
     fn items(&self, menu: Menu) -> Vec<Item> {
         fn act(act: fn(&mut Files, &mut Window, &mut Context<Files>)) -> Item {
-            ("", true, false, Rc::new(act))
+            (SharedString::default(), true, false, Rc::new(act))
         }
-        let item = |name: &'static str, ready: bool, does: Item| (name, ready, false, does.3);
+        let item = |name: &'static str, ready: bool, does: Item| (name.into(), ready, false, does.3);
         let chosen = self.chosen();
         match menu {
             Menu::Selection => {
@@ -968,10 +985,11 @@ impl Files {
                             this.menu = None;
                             this.set_prefs(Prefs { sort, reversed, ..this.prefs }, cx);
                         };
-                        (name, true, on, Rc::new(act))
+                        (name.into(), true, on, Rc::new(act))
                     })
                     .collect()
             }
+            Menu::Filter => self.filters(),
             Menu::More => {
                 let mut items = Vec::new();
                 if self.screen().at == At::Bin {
@@ -1001,7 +1019,7 @@ impl Files {
         }
     }
 
-    fn menu_layer(&self, width: f32, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
+    fn menu_layer(&self, (width, height): (f32, f32), now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         let (menu, there) = self.moves.menu.get(now)?;
         let live = self.menu.is_some();
         let items = self.items(menu);
@@ -1010,14 +1028,17 @@ impl Files {
         }
         let pressed = self.ink().opacity(0.1);
         // It unrolls from the button that opened it.
-        let whole = mobile::dp(items.len() as f32 * ITEM + 2. * MENU_PAD);
+        let all = mobile::dp(items.len() as f32 * ITEM + 2. * MENU_PAD);
+        // An app may have more kinds of file than fit.
+        let whole = all.min(height * 0.6);
         let unrolled = if live { 0.5 + 0.5 * there } else { 1.0 };
         let accent = solid(self.look.accent_text);
         let up = menu != Menu::More;
-        let lines = div().absolute().left_0().right_0().h(px(whole)).py(dp(MENU_PAD)).children(
-            items.into_iter().map(|(label, ready, on, act)| {
+        let lines = div().id("menu-lines").absolute().left_0().right_0().h(px(whole)).py(dp(MENU_PAD)).children(
+            items.into_iter().enumerate().map(|(index, (label, ready, on, act))| {
                 let item = div()
-                    .id(label)
+                    .id(("menu-line", index))
+                    .flex_none()
                     .h(dp(ITEM))
                     .px(dp(20.))
                     .flex()
@@ -1025,7 +1046,7 @@ impl Files {
                     .justify_between()
                     .text_size(sp(16.))
                     .when(on, |item| item.text_color(accent))
-                    .child(say(label))
+                    .child(div().min_w_0().truncate().child(say(label)))
                     .when(on, |item| item.child(icon(Icon::Check, dp(20.), accent)));
                 if !ready {
                     return item.opacity(0.38);
@@ -1038,9 +1059,10 @@ impl Files {
                 ))
             }),
         );
+        let lines = lines.when(all > whole, |lines| lines.overflow_y_scroll());
         let card = div()
             .absolute()
-            .w(dp(216.))
+            .w(dp(if menu == Menu::Filter { 280. } else { 216. }))
             .h(px(whole * unrolled))
             .rounded(dp(16.))
             .bg(solid(self.look.key))
@@ -1052,7 +1074,7 @@ impl Files {
         let above = px(self.floor() + mobile::dp(8.));
         let card = match menu {
             Menu::More => card.right(dp(8.)).top(dp(8.)),
-            Menu::Selection | Menu::Sort => card.right(dp(8.)).bottom(above),
+            Menu::Selection | Menu::Sort | Menu::Filter => card.right(dp(8.)).bottom(above),
             Menu::New => card.left(px(width * 0.3)).bottom(above),
         };
         Some(
@@ -1154,9 +1176,14 @@ impl Render for Files {
         let (under, over) = if back { (Some(shown), leaving) } else { (leaving, Some(shown)) };
         let snack = self.snack_layer(now, cx);
         let snack_height = if self.snack(now).is_some() { mobile::dp(SNACK + 8.) } else { 0. };
-        div()
-            .size_full()
-            .relative()
+        // An app's file window rises over the app, which dims meanwhile.
+        let risen = self.picker.as_ref().map_or(1.0, |picker| picker.risen.value(now));
+        let files = div()
+            .absolute()
+            .left_0()
+            .top(px((1. - risen) * height))
+            .w(px(width))
+            .h(px(height))
             .overflow_hidden()
             .font(self.font.clone())
             .text_color(self.ink())
@@ -1166,16 +1193,23 @@ impl Render for Files {
             .children(under)
             .children(over)
             .children(snack)
+            .children(self.pick_bar(cx))
             .children(self.dock(now, cx))
             .children(viewer)
             .children(self.drawer_layer(now, cx))
-            .children(self.menu_layer(width, now, cx))
+            .children(self.menu_layer((width, height), now, cx))
             .children(self.dialog_layer(now, cx))
             .children(self.toast.as_ref().and_then(|(toast, _)| {
                 // Clear of the row and of what floats over it.
                 let floor = if self.viewer.is_some() { self.keyboard } else { self.floor() + snack_height };
                 toast.over(&self.look, now, floor)
-            }))
+            }));
+        div()
+            .size_full()
+            .relative()
+            .overflow_hidden()
+            .when(risen < 1.0, |window| window.bg(gpui::black().opacity(0.32 * risen)))
+            .child(files)
     }
 }
 

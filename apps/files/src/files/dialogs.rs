@@ -28,6 +28,8 @@ pub enum Dialog {
     Install(Entry),
     OpenWith(Entry, Vec<App>),
     Details(Entry, Option<u64>),
+    /// A file an app saves over.
+    Replace(std::path::PathBuf),
 }
 
 impl Files {
@@ -170,6 +172,11 @@ impl Files {
                 let paths = entries.iter().map(|entry| entry.path.clone()).collect();
                 let work = if *bin { Work::Bin(paths) } else { Work::Erase(paths) };
                 self.answer(work, window, cx);
+            }
+            Dialog::Replace(path) => {
+                let path = path.clone();
+                self.close_dialog(window, cx);
+                self.answer_with(vec![path], window, cx);
             }
             Dialog::Extract { .. }
             | Dialog::OpenWith(..)
@@ -353,6 +360,10 @@ impl Files {
                     }
                 };
                 (entry.name.clone(), body)
+            }
+            Dialog::Replace(path) => {
+                answers.extend([cancel(self, cx), go(self, "Replace", cx)]);
+                (Self::replace_title(path), note(tr("What is in it now will be gone.").to_owned()))
             }
             Dialog::Install(entry) => {
                 answers.extend([cancel(self, cx), go(self, "Install", cx)]);

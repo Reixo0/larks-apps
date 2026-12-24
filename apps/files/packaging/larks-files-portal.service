@@ -1,0 +1,8 @@
+[Unit]
+Description=Files: the window where apps open and save files
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.larks.files
+ExecStart=%h/.local/bin/files --portal

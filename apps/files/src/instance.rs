@@ -8,15 +8,27 @@ use zbus::proxy;
 pub const NAME: &str = "org.larks.Files";
 pub const PATH: &str = "/org/larks/Files";
 
+/// What another start of Files hands over.
+pub struct Opening {
+    pub token: String,
+    pub path: String,
+    /// Shows the path in its folder rather than opening it.
+    pub inside: bool,
+}
+
 /// `org.larks.Files1` on Files' bus name; it passes on the
 /// activation token to raise the window with.
-pub struct Opener(pub Sender<(String, String)>);
+pub struct Opener(pub Sender<Opening>);
 
 #[zbus::interface(name = "org.larks.Files1")]
 impl Opener {
     async fn open(&self, activation_token: String, path: String) {
         // Closed only once the app is quitting.
-        let _ = self.0.send((activation_token, path)).await;
+        let _ = self.0.send(Opening { token: activation_token, path, inside: false }).await;
+    }
+
+    async fn show_in_folder(&self, activation_token: String, path: String) {
+        let _ = self.0.send(Opening { token: activation_token, path, inside: true }).await;
     }
 }
 
@@ -29,4 +41,7 @@ pub trait Instance {
     /// Raises the window with `activation_token` (an xdg-activation token;
     /// empty when there is none), at `path` unless it is empty.
     fn open(&self, activation_token: &str, path: &str) -> zbus::Result<()>;
+
+    /// The same, with `path` shown in its folder.
+    fn show_in_folder(&self, activation_token: &str, path: &str) -> zbus::Result<()>;
 }
