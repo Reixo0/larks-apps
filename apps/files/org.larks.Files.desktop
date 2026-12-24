@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=The phone's files and folders
+Exec=/home/logix/.local/bin/files %f
+Icon=org.larks.Files
+Terminal=false
+Categories=System;FileManager;
+MimeType=inode/directory;image/jpeg;image/png;image/webp;image/gif;image/bmp;text/plain;application/zip;

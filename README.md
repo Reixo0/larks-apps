@@ -26,6 +26,7 @@ profile and the `[patch.crates-io]` entries GPUI needs (zed's `async-process`,
 | [`camera`](apps/camera) | Camera app: our own raw pipeline, burst photos, front and back cameras |
 | [`settings`](apps/settings) | Phone settings: pages in groups, search, Islands controls; the settings are made up for now |
 | [`sensors`](apps/sensors) | What the phone's sensors read, from LarksPhone's steinerd: orientation, compass, level, gyroscope, ambient light, proximity |
+| [`files`](apps/files) | File manager: folders, search, bin, archives, photos and texts; copies go on without its window |
 
 ## Libraries
 

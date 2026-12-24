@@ -217,6 +217,18 @@ pub enum Icon {
     Finger,
     PinEnter,
     PinDelete,
+    Folder,
+    Cut,
+    Paste,
+    ViewList,
+    ViewGrid,
+    SelectAll,
+    Refresh,
+    Menu,
+    Sort,
+    Play,
+    Zip,
+    FileText,
 }
 
 const ALL: &[Icon] = & [
@@ -425,6 +437,18 @@ const ALL: &[Icon] = & [
     Icon::Finger,
     Icon::PinEnter,
     Icon::PinDelete,
+    Icon::Folder,
+    Icon::Cut,
+    Icon::Paste,
+    Icon::ViewList,
+    Icon::ViewGrid,
+    Icon::SelectAll,
+    Icon::Refresh,
+    Icon::Menu,
+    Icon::Sort,
+    Icon::Play,
+    Icon::Zip,
+    Icon::FileText,
 ];
 
 impl Icon {
@@ -635,6 +659,18 @@ impl Icon {
             Icon::Finger => "finger",
             Icon::PinEnter => "pin-enter",
             Icon::PinDelete => "pin-delete",
+            Icon::Folder => "folder",
+            Icon::Cut => "cut",
+            Icon::Paste => "paste",
+            Icon::ViewList => "view-list",
+            Icon::ViewGrid => "view-grid",
+            Icon::SelectAll => "select-all",
+            Icon::Refresh => "refresh",
+            Icon::Menu => "menu",
+            Icon::Sort => "sort",
+            Icon::Play => "play",
+            Icon::Zip => "zip",
+            Icon::FileText => "file-text",
         }
     }
 
@@ -646,6 +682,18 @@ impl Icon {
     /// the icons kept as an outline.
     fn drawing(self) -> Option<&'static str> {
         Some(match self {
+            Icon::Folder => include_str!("../icons/folder.svg"),
+            Icon::Cut => include_str!("../icons/cut.svg"),
+            Icon::Paste => include_str!("../icons/paste.svg"),
+            Icon::ViewList => include_str!("../icons/view-list.svg"),
+            Icon::ViewGrid => include_str!("../icons/view-grid.svg"),
+            Icon::SelectAll => include_str!("../icons/select-all.svg"),
+            Icon::Refresh => include_str!("../icons/refresh.svg"),
+            Icon::Menu => include_str!("../icons/menu.svg"),
+            Icon::Sort => include_str!("../icons/sort.svg"),
+            Icon::Play => include_str!("../icons/play.svg"),
+            Icon::Zip => include_str!("../icons/zip.svg"),
+            Icon::FileText => include_str!("../icons/file-text.svg"),
             Icon::AccessAudio => include_str!("../icons/a11y-audio.svg"),
             Icon::AccessCaption => include_str!("../icons/a11y-caption.svg"),
             Icon::AccessCaptioning => include_str!("../icons/a11y-captioning.svg"),

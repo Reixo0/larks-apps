@@ -1,0 +1,21 @@
+[package]
+name = "files"
+version = "0.1.0"
+edition = "2024"
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-channel = "2.5"
+async-io = "2.6"
+futures-lite = "2.6"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+jiff = "0.2"
+larks-look = { path = "../../libraries/larks-look" }
+larks-look-gpui = { path = "../../libraries/larks-look-gpui" }
+libc = "0.2"
+zbus = "5.19"
+# The local larks-gpui checkout, as Messages builds against; see
+# apps/messages/Cargo.toml for what it carries beyond the pinned branch.
+gpui = { path = "../../../larks-gpui/crates/gpui" }
+gpui_platform = { path = "../../../larks-gpui/crates/gpui_platform", features = ["wayland"] }

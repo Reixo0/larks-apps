@@ -1,0 +1,112 @@
+//! Thumbnails and whole pictures, made on threads of their own and kept in
+//! ~/.cache/larks-files, so a folder never waits for its photos.
+
+use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use gpui::RenderImage;
+use image::{DynamicImage, Frame, ImageDecoder, ImageReader, Limits, RgbaImage};
+
+use crate::entries::{Entry, Kind};
+use crate::places::home;
+
+/// Side of a thumbnail and longest side of a picture on the whole screen, px.
+const THUMBNAIL: u32 = 320;
+const SCREEN: u32 = 2688;
+
+/// Whether a picture can be made of `entry`.
+pub fn pictured(entry: &Entry) -> bool {
+    matches!(entry.kind, Kind::Image | Kind::Video) && entry.size > 0
+}
+
+fn cache() -> PathBuf {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".cache"))
+        .join("larks-files")
+}
+
+/// A name of its own for `entry` as it is now: changed, it gets another.
+fn key(entry: &Entry) -> String {
+    let mut hasher = DefaultHasher::new();
+    (&entry.path, entry.size, entry.modified).hash(&mut hasher);
+    format!("{:016x}-square.png", hasher.finish())
+}
+
+fn decode(path: &Path) -> Option<DynamicImage> {
+    let mut reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(800 << 20);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().ok()?;
+    let turned = decoder.orientation().ok();
+    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    if let Some(turned) = turned {
+        image.apply_orientation(turned);
+    }
+    Some(image)
+}
+
+/// A frame of `path` as ffmpeg sees it, `longest` px at most: videos, and
+/// pictures of kinds that are not read here.
+fn frame(path: &Path, second: &str, longest: u32) -> Option<DynamicImage> {
+    let output = Command::new("ffmpeg")
+        .args(["-v", "error", "-ss", second, "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-an", "-vf"])
+        .arg(format!(
+            "scale='min({longest},iw)':'min({longest},ih)':force_original_aspect_ratio=decrease"
+        ))
+        .args(["-f", "image2pipe", "-c:v", "png", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    image::load_from_memory(&output.stdout).ok()
+}
+
+fn shrink(image: DynamicImage, longest: u32) -> RgbaImage {
+    if image.width().max(image.height()) > longest {
+        image.thumbnail(longest, longest).into_rgba8()
+    } else {
+        image.into_rgba8()
+    }
+}
+
+/// GPUI takes blue first.
+fn render(mut image: RgbaImage) -> Arc<RenderImage> {
+    for pixel in image.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new([Frame::new(image)]))
+}
+
+pub fn thumbnail(entry: &Entry) -> Option<Arc<RenderImage>> {
+    let kept = cache().join(key(entry));
+    if let Ok(image) = image::open(&kept) {
+        return Some(render(image.into_rgba8()));
+    }
+    let image = match entry.kind {
+        Kind::Video => frame(&entry.path, "1", 2 * THUMBNAIL).or_else(|| frame(&entry.path, "0", 2 * THUMBNAIL)),
+        _ => decode(&entry.path).or_else(|| frame(&entry.path, "0", 2 * THUMBNAIL)),
+    }?;
+    // The middle square: every place it is drawn in is one.
+    let side = image.width().min(image.height());
+    let image = image.crop_imm((image.width() - side) / 2, (image.height() - side) / 2, side, side);
+    let small = shrink(image, THUMBNAIL);
+    // Whole or not at all, for whoever reads it next.
+    let part = kept.with_extension(format!("{:?}", std::thread::current().id()));
+    let _ = fs::create_dir_all(cache());
+    if small.save_with_format(&part, image::ImageFormat::Png).is_ok() {
+        let _ = fs::rename(&part, &kept);
+    }
+    Some(render(small))
+}
+
+/// `path` as large as the screen shows it.
+pub fn whole(path: &Path) -> Option<Arc<RenderImage>> {
+    let image = decode(path).or_else(|| frame(path, "0", SCREEN))?;
+    Some(render(shrink(image, SCREEN)))
+}
