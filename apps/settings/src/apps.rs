@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use larks_look::words::{Language, language};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct App {
     /// The desktop entry's id: "dev.larks.Settings.desktop".
     pub id: String,
@@ -29,7 +29,7 @@ pub struct App {
     pub android: Option<Android>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Android {
     pub package: String,
     pub component: Option<String>,

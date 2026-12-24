@@ -1002,7 +1002,7 @@ const HIDDEN: &str = "home.drawer.hiddenApps";
 /// The Android apps that fill the screen, by package; LarksDroid reads them.
 const FULL_SCREEN: &str = "display.fullScreenApps";
 
-fn app_list(kept: Option<&Value>) -> Vec<String> {
+pub(super) fn app_list(kept: Option<&Value>) -> Vec<String> {
     kept.and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -1012,7 +1012,7 @@ fn app_list(kept: Option<&Value>) -> Vec<String> {
 }
 
 /// Puts the app `id` on the list kept at `key`, or takes it off.
-fn set_listed(document: &mut Value, key: &str, id: &str, on: bool) {
+pub(super) fn set_listed(document: &mut Value, key: &str, id: &str, on: bool) {
     let mut list = app_list(Some(larks::at(document, key)));
     list.retain(|each| each != id);
     if on {

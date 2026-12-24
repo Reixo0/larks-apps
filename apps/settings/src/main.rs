@@ -17,6 +17,7 @@ mod lock;
 mod logos;
 mod mobile;
 mod name;
+mod posts;
 mod props;
 mod qr;
 mod recents;

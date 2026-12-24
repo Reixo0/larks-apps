@@ -64,6 +64,8 @@ pub enum Content {
     SavedDevices,
     /// Which Android apps fill the screen whatever aspect ratio they allow.
     FullScreen,
+    /// Which apps may show notifications, and when each last did.
+    AppNotifications,
     /// Settings in sections; the camera and the microphone for every app,
     /// through the phone's privacy service, start the second.
     Privacy(&'static [Section]),
@@ -1007,7 +1009,7 @@ id: "notifications",
 title: "Notifications",
 icon: Icon::MainNotifications,
 summary: "Notification history, lock screen",
-content: Content::Settings(&[section("Manage", &[soon("notifications.apps", "App notifications").detail("Control notifications from individual apps"),
+content: Content::Settings(&[section("Manage", &[item("notifications.apps", "App notifications", Kind::Opens).detail("Control notifications from individual apps").from(Source::Page("notifications.apps")),
 item(
 "notifications.history",
 "Notification history",
@@ -2131,6 +2133,16 @@ item(
 item("display.nightlight.intensity", "Intensity", Kind::Slider(0.829))
 .from(Source::Range("display.nightLightIntensity", 0.0, 1.0))
 .only("display.nightlight.use", &[1])])]),
+        },
+),
+(
+"notifications",
+Page {
+            id: "notifications.apps",
+            title: "App notifications",
+            icon: Icon::Bell,
+            summary: "Control notifications from individual apps",
+            content: Content::AppNotifications,
         },
 ),
 (
@@ -4113,6 +4125,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::AppSizes { .. }
             | Content::SavedDevices
             | Content::FullScreen
+            | Content::AppNotifications
             | Content::Unavailable => &[],
         };
         sections

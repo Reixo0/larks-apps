@@ -18,6 +18,7 @@ mod fingers;
 mod forms;
 mod gaming;
 mod highlight;
+mod app_notifications;
 mod history;
 mod home;
 mod hotspot;
@@ -69,6 +70,7 @@ use larks_look::{INSET, Look, SettingsWatch, Tween, decelerate, ease_out_cubic, 
 use larks_look_gpui::input::{Submitted, TextInput};
 use larks_look_gpui::{Toast, backing, dp, solid, sp, weight};
 
+use crate::posts;
 use crate::about;
 use crate::apps;
 use crate::battery;
@@ -150,6 +152,10 @@ enum Screen {
     AppStorage {
         id: SharedString,
     },
+    /// One app's notifications, by what it is blocked as.
+    AppNotifications {
+        key: SharedString,
+    },
     /// The lights' effects for events, from the Lights page.
     LightEffects,
     /// Virtual DualSense controller emulator settings, from Game Mode.
@@ -187,6 +193,7 @@ impl PartialEq for Screen {
             | (Screen::ButtonRemapper, Screen::ButtonRemapper)
             | (Screen::AddKeyboard, Screen::AddKeyboard) => true,
             (Screen::AppStorage { id: a }, Screen::AppStorage { id: b })
+            | (Screen::AppNotifications { key: a }, Screen::AppNotifications { key: b })
             | (Screen::KeyboardLanguage { id: a }, Screen::KeyboardLanguage { id: b })
             | (Screen::AddLanguage { id: a }, Screen::AddLanguage { id: b }) => a == b,
             (Screen::WallpaperFiles { monitor: a }, Screen::WallpaperFiles { monitor: b }) => {
@@ -228,6 +235,7 @@ impl Screen {
             Screen::Zones => "zones",
             Screen::AndroidApp { .. } => "android-app",
             Screen::AppStorage { .. } => "app-storage",
+            Screen::AppNotifications { .. } => "app-notifications",
             Screen::LightEffects => "light-effects",
             Screen::VirtualDualSense => "virtual-dualsense",
             Screen::ButtonRemapper => "button-remapper",
@@ -826,6 +834,10 @@ pub struct Settings {
     /// Add keyboard's search field.
     language_search: Entity<TextInput>,
     app_search: Entity<TextInput>,
+    /// The App notifications page's list, and whether its menu is open.
+    app_posts: posts::Posts,
+    app_filter: posts::Filter,
+    app_filter_open: bool,
     /// The slider under a finger or the mouse.
     /// The key of the slider the finger holds.
     sliding: Option<&'static str>,
@@ -1138,6 +1150,9 @@ impl Settings {
             wallhaven_field,
             language_search,
             app_search,
+            app_posts: posts::Posts::new(),
+            app_filter: posts::Filter::default(),
+            app_filter_open: false,
             sliding: None,
             toast: None,
             screen,
@@ -1449,7 +1464,16 @@ impl Settings {
         {
             self.read_storage(cx);
         }
-        if self.screen.is_page("display.fullscreen") && !self.arrival.back {
+        self.app_filter_open = false;
+        if self.screen.is_page("notifications.apps") {
+            self.app_posts = posts::read();
+            if !self.arrival.back {
+                self.app_filter = posts::Filter::default();
+            }
+        }
+        if (self.screen.is_page("display.fullscreen") || self.screen.is_page("notifications.apps"))
+            && !self.arrival.back
+        {
             self.app_search.update(cx, |search, cx| search.clear(cx));
         }
         if self.screen.is_page("apps") {
@@ -1468,6 +1492,7 @@ impl Settings {
             || self.screen.is_page("apps")
             || self.screen.is_page("appdrawer.hidden")
             || self.screen.is_page("display.fullscreen")
+            || self.screen.is_page("notifications.apps")
             || self.screen.is_page("slider")
             || self.screen.is_page("display.size")
             || self.screen.is_page("notifications.history")
@@ -1691,6 +1716,9 @@ impl Settings {
             }
             Screen::AppStorage { .. } => {
                 catalog::page("storage.apps").map_or(Screen::Home, Screen::Page)
+            }
+            Screen::AppNotifications { .. } => {
+                catalog::page("notifications.apps").map_or(Screen::Home, Screen::Page)
             }
             Screen::Page(page) => catalog::parent(page.id).map_or(Screen::Home, Screen::Page),
             Screen::Home => Screen::Home,
@@ -1939,6 +1967,7 @@ impl Settings {
                 Content::AppSizes { games } => self.app_sizes_page(games, layer, cx),
                 Content::SavedDevices => self.saved_devices_page(layer, cx),
                 Content::FullScreen => self.full_screen_page(layer, cx),
+                Content::AppNotifications => self.app_notifications_page(layer, cx),
                 Content::Drawer(sections) => self.drawer_page(sections, layer, cx),
                 Content::Apps(sections) => self.apps_page(sections, layer, cx),
                 Content::History(sections) => self.history_page(sections, layer, cx),
@@ -1964,6 +1993,7 @@ impl Settings {
             Screen::Zones => self.zones_screen(layer, cx),
             Screen::AndroidApp { package } => self.android_app_screen(package, layer, cx),
             Screen::AppStorage { id } => self.app_storage_screen(id),
+            Screen::AppNotifications { key } => self.app_notifications_screen(key, layer, cx),
             Screen::LightEffects => self.light_effects_screen(layer, cx),
             Screen::VirtualDualSense => self.virtual_dualsense_screen(layer, cx),
             Screen::ButtonRemapper => self.button_remapper_screen(layer, cx),
@@ -2146,6 +2176,7 @@ impl Settings {
             }
             Screen::AddKeyboard => "Add keyboard".into(),
             Screen::AppStorage { .. } => "Storage".into(),
+            Screen::AppNotifications { .. } => "App notifications".into(),
             Screen::AndroidApp { package } => self
                 .android_app(package)
                 .map(|app| app.name.clone().into())
