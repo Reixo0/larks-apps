@@ -46,6 +46,7 @@ impl Settings {
             "hotspot.speed" => parts = self.hotspot_speed_form(cx),
             "hotspot.devices" => self.hotspot_devices_form(&mut parts),
             "display.rate" => parts.insert(0, self.rates_drawing()),
+            "display.livedisplay" => parts.insert(0, self.live_display_picture(width)),
             "display.dim" => {
                 parts.insert(0, self.dim_drawing());
                 parts.insert(

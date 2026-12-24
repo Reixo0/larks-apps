@@ -410,6 +410,7 @@ impl Settings {
                     .child(self.dialog_field(&self.name_field, false, cx))
                     .child(self.answers("Rename", named, cx))
             }
+            Dialog::Calibrate { now, .. } => self.calibration_dialog(island, *now, cx),
             Dialog::Color {
                 item,
                 old,
@@ -765,6 +766,14 @@ impl Settings {
             Dialog::HotspotPassword => self.submit_hotspot_password(window, cx),
             Dialog::Dns { options, picked } => self.submit_dns(picked, options.len(), window, cx),
             Dialog::Color { .. } => self.submit_hex(cx),
+            Dialog::Calibrate { now, .. } => {
+                self.keep_calibration(now, cx);
+                // It is the one to go back to now.
+                if let Some((Dialog::Calibrate { old, .. }, _)) = &mut self.dialog {
+                    *old = now;
+                }
+                self.dismiss(window, cx);
+            }
             Dialog::Finger { finger } => {
                 let name = self.finger_field.read(cx).text().trim().to_owned();
                 if !name.is_empty() {

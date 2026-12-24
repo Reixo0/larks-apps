@@ -2,7 +2,7 @@
 //! under a picture of home. A choice only tints this page until Apply. The
 //! rest of EvolutionX's Monet settings is a page of The Evolver's (Themes).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -103,6 +103,13 @@ pub(super) struct ThemeColors {
     applied: Option<(u32, Instant)>,
     wall: Option<(PathBuf, (u32, u32))>,
     placement: Placement,
+}
+
+impl ThemeColors {
+    /// The home screen's wallpaper, once `read_home_wallpaper` has it.
+    pub(super) fn wallpaper_file(&self) -> Option<&Path> {
+        self.wall.as_ref().map(|(file, _)| file.as_path())
+    }
 }
 
 impl ThemeColors {

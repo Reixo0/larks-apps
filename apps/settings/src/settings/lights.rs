@@ -285,7 +285,7 @@ impl Settings {
                     Some("Each of the fan's zones its own colour and effect".into()),
                     (true, true),
                 )
-                .child(self.switch(state.level(Flip::Zones, FAN, separate, 0, now)));
+                .child(self.toggle(separate));
             parts.push(
                 self.cards().child(self.live(row, live, cx, move |this, _, cx| {
                     this.set_fan_zones_separate(!separate, cx)
@@ -379,7 +379,7 @@ impl Settings {
             .py(dp(ROW_FOOT))
             .rounded_tr(radius)
             .rounded_br(foot)
-            .child(self.switch(lit));
+            .child(self.toggle(on));
         let header = self
             .card(div().id((keys.header, 0usize)), (true, opened <= 0.0))
             .flex()

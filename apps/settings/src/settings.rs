@@ -24,6 +24,7 @@ mod hotspot;
 mod languages;
 mod launcher;
 mod lights;
+mod live_display;
 mod monitor;
 mod network;
 mod networks;
@@ -38,6 +39,7 @@ mod scrollbar;
 mod slider;
 mod sounds;
 mod style;
+mod switch;
 mod system;
 mod text_size;
 mod texts;
@@ -431,6 +433,11 @@ enum Dialog {
         picked: usize,
         pick: OnPick,
     },
+    /// LiveDisplay's calibration: what it was, and what it is now.
+    Calibrate {
+        old: live_display::Calibration,
+        now: live_display::Calibration,
+    },
     /// The panel's brightness, over the top of the page as Android has it.
     Brightness,
     /// EvolutionX's clock background chips, each shown with the time on
@@ -750,6 +757,10 @@ pub struct Settings {
     scrolls: HashMap<&'static str, ScrollHandle>,
     /// The bar that shows how far a page is scrolled.
     scrollbar: scrollbar::Scrollbar,
+    /// The finger on something that can be tapped.
+    held: Option<switch::Held>,
+    /// When the panel last got the calibration a finger is changing.
+    calibrated: Option<Instant>,
     /// The section Settings was opened at.
     highlight: Option<highlight::Highlight>,
     /// The home grid picked but not applied yet: a row and its option.
@@ -804,6 +815,7 @@ pub struct Settings {
     wallhaven_field: Entity<TextInput>,
     /// Add keyboard's search field.
     language_search: Entity<TextInput>,
+    app_search: Entity<TextInput>,
     /// The slider under a finger or the mouse.
     /// The key of the slider the finger holds.
     sliding: Option<&'static str>,
@@ -912,6 +924,7 @@ impl Settings {
         let hex_field = cx.new(|cx| TextInput::new("#ff000000", &look, 1, cx));
         let wallhaven_field = cx.new(|cx| TextInput::new("Search Wallhaven", &look, 1, cx));
         let language_search = cx.new(|cx| TextInput::new("Search language", &look, 1, cx));
+        let app_search = cx.new(|cx| TextInput::new("Search apps", &look, 1, cx));
         let pin = cx.new(|cx| {
             let mut input = TextInput::new("PIN", &look, 1, cx);
             input.set_secret(true, cx);
@@ -940,6 +953,7 @@ impl Settings {
             cx.observe(&hidden_name, |_, _, cx| cx.notify()),
             cx.observe(&pin, |_, _, cx| cx.notify()),
             cx.observe(&language_search, |_, _, cx| cx.notify()),
+            cx.observe(&app_search, |_, _, cx| cx.notify()),
             cx.observe(&current_pin, |_, _, cx| cx.notify()),
             cx.observe(&new_pin, |_, _, cx| cx.notify()),
             cx.observe(&pin_again, |_, _, cx| cx.notify()),
@@ -1069,6 +1083,8 @@ impl Settings {
             searching: false,
             top_away: ScrollAway::default(),
             scrollbar: scrollbar::Scrollbar::default(),
+            held: None,
+            calibrated: None,
             scrolls: HashMap::new(),
             highlight: None,
             grid: Vec::new(),
@@ -1100,6 +1116,7 @@ impl Settings {
             text_field,
             wallhaven_field,
             language_search,
+            app_search,
             sliding: None,
             toast: None,
             screen,
@@ -1218,6 +1235,7 @@ impl Settings {
             &self.text_field,
             &self.wallhaven_field,
             &self.language_search,
+            &self.app_search,
         ]
         .into_iter()
         .chain(&self.ip_fields)
@@ -1409,6 +1427,9 @@ impl Settings {
         {
             self.read_storage(cx);
         }
+        if self.screen.is_page("display.fullscreen") && !self.arrival.back {
+            self.app_search.update(cx, |search, cx| search.clear(cx));
+        }
         if self.screen.is_page("apps") {
             self.installed.recent = recents::read();
         }
@@ -1424,6 +1445,7 @@ impl Settings {
         if self.screen.is_page("apps.all")
             || self.screen.is_page("apps")
             || self.screen.is_page("appdrawer.hidden")
+            || self.screen.is_page("display.fullscreen")
             || self.screen.is_page("slider")
             || self.screen.is_page("display.size")
             || self.screen.is_page("notifications.history")
@@ -1457,6 +1479,9 @@ impl Settings {
         if self.screen.is_page("monitor") {
             self.read_monitor_wallpaper();
             self.read_densities(cx);
+        }
+        if self.screen.is_page("display.livedisplay") {
+            self.read_home_wallpaper(cx);
         }
         if self.screen.is_page("display.size") {
             self.densities = crate::larksdroid::densities();
@@ -1736,6 +1761,10 @@ impl Settings {
         if let Some((Dialog::Keep { token, .. }, _)) = self.dialog {
             return self.answer_keep(token, false, window, cx);
         }
+        // Closing the calibration goes back to the old one.
+        if let Some((Dialog::Calibrate { old, .. }, _)) = self.dialog {
+            self.keep_calibration(old, cx);
+        }
         if self.close_dialog() {
             self.clear_secrets(cx);
             window.focus(&self.focus_handle, cx);
@@ -1886,6 +1915,7 @@ impl Settings {
                 Content::Storage => self.storage_page(layer, cx),
                 Content::AppSizes { games } => self.app_sizes_page(games, layer, cx),
                 Content::SavedDevices => self.saved_devices_page(layer, cx),
+                Content::FullScreen => self.full_screen_page(layer, cx),
                 Content::Drawer(sections) => self.drawer_page(sections, layer, cx),
                 Content::Apps(sections) => self.apps_page(sections, layer, cx),
                 Content::History(sections) => self.history_page(sections, layer, cx),

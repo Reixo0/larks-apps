@@ -1,9 +1,11 @@
 //! Pieces every screen is built from: the placing of islands, presses and
 //! buttons, icon tiles, rows, section chips and the top group's contents.
 
+use std::time::Instant;
+
 use gpui::{
-    ClickEvent, Context, Div, Entity, FontWeight, SharedString, Stateful, Window, div, prelude::*,
-    px,
+    ClickEvent, Context, DispatchPhase, Div, Entity, FontWeight, SharedString, Stateful,
+    TouchEvent, TouchPhase, Window, canvas, div, prelude::*, px,
 };
 use larks_look::mobile::TOUCH;
 use larks_look::{Appearance, PRESSED_FILL, lerp_rgb, on};
@@ -12,6 +14,7 @@ use larks_look_gpui::{
 };
 
 use super::page::FAINT;
+use super::switch::{Held, Switch};
 use super::{Back, Layer, Motion, Settings};
 use larks_look_gpui::input::TextInput;
 
@@ -169,6 +172,65 @@ impl Settings {
                 cx.stop_propagation();
                 action(this, window, cx)
             }))
+            .child(Self::held_area(cx))
+    }
+
+    /// Notices the finger on what it covers, for the switch in it.
+    fn held_area(cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity().downgrade();
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let bounds = bounds.intersect(&window.content_mask().bounds);
+                window.on_mouse_event(move |event: &TouchEvent, phase, _, cx| {
+                    if phase != DispatchPhase::Bubble {
+                        return;
+                    }
+                    let Some(this) = this.upgrade() else {
+                        return;
+                    };
+                    let held = this.read(cx).held.filter(|held| held.finger == event.id);
+                    match event.phase {
+                        // What is in front hears of it first.
+                        TouchPhase::Started => {
+                            if held.is_none()
+                                && this.read(cx).dialog.is_none()
+                                && bounds.contains(&event.position)
+                            {
+                                this.update(cx, |this, cx| {
+                                    this.held = Some(Held {
+                                        finger: event.id,
+                                        bounds,
+                                        start: event.position,
+                                        since: Instant::now(),
+                                    });
+                                    cx.notify();
+                                });
+                            }
+                        }
+                        TouchPhase::Moved => {
+                            if held.is_some_and(|held| held.strayed(event.position)) {
+                                this.update(cx, |this, cx| this.let_go(cx));
+                            }
+                        }
+                        TouchPhase::Ended | TouchPhase::Cancelled => {
+                            if held.is_some() {
+                                this.update(cx, |this, cx| this.let_go(cx));
+                            }
+                        }
+                    }
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    fn let_go(&mut self, cx: &mut Context<Self>) {
+        self.held = None;
+        cx.notify();
     }
 
     /// A clear icon button in the top group.
@@ -740,42 +802,9 @@ impl Settings {
     }
 
     /// An on or off switch, as Material's: a check or a cross on its knob.
-    pub(super) fn toggle(&self, on: bool) -> Div {
-        self.switch(f32::from(u8::from(on)))
-    }
-
-    /// The same switch `level` of the way on, for one that slides.
-    pub(super) fn switch(&self, level: f32) -> Div {
-        let palette = &self.look.palette;
-        let accent = self.look.accent;
-        let mix = |off, on| solid(lerp_rgb(off, on, level));
-        let glyph = if level >= 0.5 {
-            Icon::Check
-        } else {
-            Icon::Close
-        };
-        div()
-            .flex_none()
-            .relative()
-            .w(dp(52.))
-            .h(dp(32.))
-            .rounded_full()
-            .bg(mix(palette.control, accent))
-            .border(dp(2.))
-            .border_color(mix(palette.outline, accent))
-            .child(
-                div()
-                    .absolute()
-                    .top(dp(2.))
-                    .left(dp(2. + 20. * level))
-                    .size(dp(24.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(mix(palette.outline, self.look.on_accent))
-                    .child(icon(glyph, dp(16.), mix(palette.control, accent))),
-            )
+    /// It slides by itself when `on` changes.
+    pub(super) fn toggle(&self, on: bool) -> Switch {
+        Switch::new(on, self.held, &self.look)
     }
 
     /// A row that unfolds a list under it, `opened` of the way: its title

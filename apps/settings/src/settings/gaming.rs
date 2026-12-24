@@ -1055,7 +1055,7 @@ impl Settings {
                 Some("Turn selected controllers + phone gyro into one DualSense".into()),
                 (true, true),
             )
-            .child(self.switch(f32::from(u8::from(enabled))));
+            .child(self.toggle(enabled));
         parts.push(
             self.cards().child(self.live(master_row, live, cx, move |this, _, cx| {
                 this.gaming.emulator_enabled = !enabled;
@@ -1073,7 +1073,7 @@ impl Settings {
                 Some("Stream phone IMU into DualSense motion for Steam & emulators".into()),
                 (true, false),
             )
-            .child(self.switch(f32::from(u8::from(gyro))));
+            .child(self.toggle(gyro));
 
         let haptics = state.rumble_haptics;
         let haptics_row = self
@@ -1084,7 +1084,7 @@ impl Settings {
                 Some("Play controller vibration on the phone's haptics motor".into()),
                 (false, true),
             )
-            .child(self.switch(f32::from(u8::from(haptics))));
+            .child(self.toggle(haptics));
 
         let opts_island = self.cards()
             .when(!enabled, |d| d.opacity(FAINT))
@@ -1157,7 +1157,7 @@ impl Settings {
                         (first, last),
                     )
                     .child(remove_btn)
-                    .child(self.switch(f32::from(u8::from(emulate))));
+                    .child(self.toggle(emulate));
                 dev_island = dev_island.child(self.live(row, active, cx, move |this, _, cx| {
                     if let Some(entry) = this.gaming.controllers.get_mut(ix) {
                         entry.emulate = !emulate;

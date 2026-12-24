@@ -3,6 +3,7 @@
 //! what it shows when it opens; the clock again every second while it
 //! shows.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui::{
@@ -10,7 +11,7 @@ use gpui::{
     prelude::*,
 };
 use larks_look::words::{self, fill, tr};
-use larks_look_gpui::{Icon, dp, say, solid, sp, weight};
+use larks_look_gpui::{Icon, dp, icon, say, solid, sp, weight};
 use serde_json::{Value, json};
 
 use super::page::FAINT;
@@ -320,7 +321,7 @@ impl Settings {
                 )
                 .into(),
             ),
-            "appdrawer.hidden" => Some(match hidden_apps(self.kept(HIDDEN)).len() {
+            "appdrawer.hidden" => Some(match app_list(self.kept(HIDDEN)).len() {
                 0 => tr("No hidden apps").into(),
                 1 => tr("1 app hidden").into(),
                 count => fill("{count} apps hidden", &[("count", &count.to_string())]).into(),
@@ -836,7 +837,7 @@ impl Settings {
         if installed.is_empty() {
             return parts;
         }
-        let hidden = hidden_apps(self.kept(HIDDEN));
+        let hidden = app_list(self.kept(HIDDEN));
         parts.push(self.note_line(tr("Apps switched on are hidden from the drawer and its search")));
         parts.push(self.rows_island(
             installed.iter(),
@@ -848,12 +849,59 @@ impl Settings {
                     let id = id.clone();
                     this.change(
                         "Hidden apps",
-                        move |document| set_hidden(document, &id, shown),
+                        move |document| set_listed(document, HIDDEN, &id, shown),
                         cx,
                     )
                 })
             },
         ));
+        parts
+    }
+
+    /// EvolutionX's Full screen apps: what it does, a search field, then
+    /// every Android app with a switch.
+    pub(super) fn full_screen_page(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+        let wanted = self.app_search.read(cx).text().trim().to_lowercase();
+        let on = app_list(self.kept(FULL_SCREEN));
+        let mut packages = HashSet::new();
+        // One row for a package, whose activities may each have an icon.
+        let apps = self
+            .installed
+            .apps
+            .iter()
+            .filter_map(|app| Some((app, app.android.as_ref()?.package.clone())))
+            .filter(|(_, package)| packages.insert(package.clone()))
+            .filter(|(app, _)| app.name.to_lowercase().contains(&wanted))
+            .collect::<Vec<_>>();
+        let mut parts = vec![
+            div()
+                .w_full()
+                .px(dp(4.))
+                .text_color(solid(self.look.palette.secondary))
+                .child(say(tr("When turned on, the app will display at the maximum scale and fill the entire screen. If there is an abnormal display, you can turn off the switch of the app and switch to the original scale display."))),
+            div().w_full().flex().child(self.field(
+                icon(Icon::Search, dp(22.), solid(self.look.palette.secondary)),
+                &self.app_search,
+            )),
+        ];
+        if apps.is_empty() {
+            if wanted.is_empty() {
+                parts.push(self.note_line(tr("No Android apps")));
+            }
+            return parts;
+        }
+        parts.push(self.rows_island(apps.into_iter(), |(app, package), ends| {
+            let fills = on.contains(&package);
+            let row = self.app_row(app, ends).child(self.toggle(fills));
+            self.live(row, layer.live(), cx, move |this, _, cx| {
+                let package = package.clone();
+                this.change(
+                    "Full screen apps",
+                    move |document| set_listed(document, FULL_SCREEN, &package, !fills),
+                    cx,
+                )
+            })
+        }));
         parts
     }
 
@@ -890,7 +938,10 @@ const OWN: &str = "org.larks.Settings.desktop";
 /// The ids of the apps the drawer leaves out.
 const HIDDEN: &str = "home.drawer.hiddenApps";
 
-fn hidden_apps(kept: Option<&Value>) -> Vec<String> {
+/// The Android apps that fill the screen, by package; LarksDroid reads them.
+const FULL_SCREEN: &str = "display.fullScreenApps";
+
+fn app_list(kept: Option<&Value>) -> Vec<String> {
     kept.and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -899,14 +950,14 @@ fn hidden_apps(kept: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-/// Hides the app `id` from the drawer, or shows it again.
-fn set_hidden(document: &mut Value, id: &str, hide: bool) {
-    let mut hidden = hidden_apps(Some(larks::at(document, HIDDEN)));
-    hidden.retain(|each| each != id);
-    if hide {
-        hidden.push(id.to_owned());
+/// Puts the app `id` on the list kept at `key`, or takes it off.
+fn set_listed(document: &mut Value, key: &str, id: &str, on: bool) {
+    let mut list = app_list(Some(larks::at(document, key)));
+    list.retain(|each| each != id);
+    if on {
+        list.push(id.to_owned());
     }
-    larks::put(document, HIDDEN, json!(hidden));
+    larks::put(document, key, json!(list));
 }
 
 /// A zone's city in the app's language.
@@ -919,23 +970,23 @@ fn tr_city(zone: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HIDDEN, hidden_apps, set_hidden};
+    use super::{HIDDEN, app_list, set_listed};
     use crate::larks;
     use serde_json::json;
 
     #[test]
     fn an_app_is_hidden_once_and_comes_back() {
         let mut document = json!({"home": {"columns": 5}});
-        set_hidden(&mut document, "a.desktop", true);
-        set_hidden(&mut document, "a.desktop", true);
-        set_hidden(&mut document, "b.desktop", true);
+        set_listed(&mut document, HIDDEN, "a.desktop", true);
+        set_listed(&mut document, HIDDEN, "a.desktop", true);
+        set_listed(&mut document, HIDDEN, "b.desktop", true);
         assert_eq!(
-            hidden_apps(Some(larks::at(&document, HIDDEN))),
+            app_list(Some(larks::at(&document, HIDDEN))),
             ["a.desktop", "b.desktop"]
         );
-        set_hidden(&mut document, "a.desktop", false);
+        set_listed(&mut document, HIDDEN, "a.desktop", false);
         assert_eq!(
-            hidden_apps(Some(larks::at(&document, HIDDEN))),
+            app_list(Some(larks::at(&document, HIDDEN))),
             ["b.desktop"]
         );
         assert_eq!(document["home"]["columns"], json!(5));

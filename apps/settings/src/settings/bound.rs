@@ -561,6 +561,9 @@ impl Settings {
                 }
             }
             Kind::Opens if item.key == "style.accent" => self.open(Screen::Colors, window, cx),
+            Kind::Opens if item.key == "display.livedisplay.calibration" => {
+                self.ask_calibration(cx)
+            }
             Kind::Opens if item.key == "monitor.wallpaper" => {
                 self.open(Screen::MonitorWallpapers, window, cx)
             }

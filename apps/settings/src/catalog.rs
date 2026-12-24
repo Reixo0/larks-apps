@@ -62,6 +62,8 @@ pub enum Content {
     AppSizes { games: bool },
     /// The Bluetooth devices paired with the phone.
     SavedDevices,
+    /// Which Android apps fill the screen whatever aspect ratio they allow.
+    FullScreen,
     /// Settings in sections; the camera and the microphone for every app,
     /// through the phone's privacy service, start the second.
     Privacy(&'static [Section]),
@@ -1152,15 +1154,23 @@ item("display.size", "Display size and text", Kind::Opens).detail("Font size, di
 link("display.navigation", "Navigation mode", "navigation").detail("Gesture navigation"),
 item("display.saver", "Screen saver", Kind::Opens).from(Source::Own),
 soon("display.width", "Smallest width")]),
-section("Color", &[soon("display.livedisplay", "LiveDisplay").detail("Optimize your screen based on time of day and ambient conditions to improve readability and reduce eyestrain"),
+section("Color", &[item("display.livedisplay", "LiveDisplay", Kind::Opens).detail("Optimize your screen based on time of day and ambient conditions to improve readability and reduce eyestrain"),
 item("display.nightlight", "Night Light", Kind::Opens)
 .from(Source::Own),
 item("display.contrast", "Color contrast", Kind::Opens).from(Source::Own)]),
 section("Other display controls", &[item("display.rotation", "Rotation settings", Kind::Opens).from(Source::Own),
 item("display.rate", "Screen refresh rate", Kind::Opens).from(Source::Own),
-soon("display.cutout", "Display cutout").detail("Device default"),
+item(
+"display.cutout",
+"Display cutout",
+Kind::Choice(&["Device default", "Render apps below cutout area", "Corner cutout", "Double cutout", "Punch hole cutout", "Hide", "notchbarkiller", "notchbarkillerleft", "Tall cutout", "Waterfall cutout", "Wide cutout"], 0),
+)
+.from(Source::Words(
+"display.cutout",
+&["standard", "below", "corner", "double", "hole", "hide", "notchbarkiller", "notchbarkillerleft", "tall", "waterfall", "wide"],
+)),
 item("display.blurs", "Allow window-level blurs", Kind::Opens).from(Source::Own),
-soon("display.fullscreen", "Full screen apps").detail("Android apps that fill the whole screen"),
+item("display.fullscreen", "Full screen apps", Kind::Opens).detail("Android apps that fill the whole screen").from(Source::Own),
 soon("display.motioncues", "Vehicle Motion Cues").detail("Show animated dots on screen edges that move with vehicle motion to help prevent motion sickness"),
 item("display.wake", "Tap to wake", Kind::Toggle(true)).detail("Double-tap anywhere on the screen to wake device").larks("display.tapToWake"),
 item("display.sleep", "Tap to sleep", Kind::Toggle(false))
@@ -1779,6 +1789,27 @@ title: "Screen timeout",
 icon: Icon::Display,
 summary: "When the idle screen turns off",
 content: Content::Settings(&[lead(&[soon_switch("display.timeout.attention", "Screen attention", false).detail("Prevents your screen from turning off if you're looking at it")])]),
+},
+),
+(
+"display",
+Page {
+id: "display.livedisplay",
+title: "LiveDisplay",
+icon: Icon::Display,
+summary: "Reading mode and color calibration",
+content: Content::Settings(&[lead(&[item("display.livedisplay.reading", "Reading mode", Kind::Toggle(false)).detail("Grayscale mode for long-term reading").larks("display.readingMode")]),
+section("Advanced", &[item("display.livedisplay.calibration", "Color calibration", Kind::Opens).detail("Calibrate on-screen colors")])]),
+},
+),
+(
+"display",
+Page {
+id: "display.fullscreen",
+title: "Full screen apps",
+icon: Icon::Apps,
+summary: "Android apps that fill the whole screen",
+content: Content::FullScreen,
 },
 ),
 (
@@ -3967,6 +3998,7 @@ pub fn items() -> impl Iterator<Item = (&'static Page, &'static Section, &'stati
             | Content::Storage
             | Content::AppSizes { .. }
             | Content::SavedDevices
+            | Content::FullScreen
             | Content::Unavailable => &[],
         };
         sections
