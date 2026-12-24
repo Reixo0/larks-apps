@@ -157,7 +157,8 @@ impl Settings {
             .child(self.text_column(item.title, self.detail(item)));
         let page = catalog::sub_page(item.key);
         // Android has these settings too; ours have no page yet.
-        let geared = page.is_some() || item.key != "display.dark.standard";
+        let geared = page.is_some()
+            || (item.key != "display.dark.standard" && !item.key.starts_with("gestures."));
         if !geared {
             return self.card(row.pr(dp(ROW_PAD)), ends);
         }

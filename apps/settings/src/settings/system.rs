@@ -116,7 +116,10 @@ impl Settings {
             "notifications.lockscreen.use" => {
                 self.kept("notifications.lockPreview") != Some(&serde_json::json!("hidden"))
             }
-            "navigation.gesture" | "display.dark.standard" => true,
+            "navigation.gesture"
+            | "display.dark.standard"
+            | "gestures.doublepower.camera"
+            | "gestures.holdpower.menu" => true,
             "themes.monet.wallpaper" => {
                 self.kept("appearance.accentSource") != Some(&serde_json::json!("custom"))
             }
@@ -307,6 +310,13 @@ impl Settings {
                 .into(),
             ),
             "display.rotation" => self.on_shown("display.rotation.use"),
+            "gestures.doublepower" => {
+                if self.on(catalog::find("gestures.doublepower.use")?) {
+                    Some(format!("{} / {}", tr("On"), tr("Open Camera")).into())
+                } else {
+                    self.on_shown("gestures.doublepower.use")
+                }
+            }
             "display.saver" => Some(self.saver_summary()),
             "display.blurs" => self.on_shown("display.blurs.allow"),
             "general.accent" => Some(self.colors_summary()),
