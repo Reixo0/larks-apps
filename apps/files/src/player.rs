@@ -22,6 +22,8 @@ use crate::sound::Sound;
 
 /// Samples a second, of two channels of two bytes each.
 pub const RATE: u32 = 48_000;
+/// An FFmpeg that has the hardware's decoders; the system's has none.
+pub const HARDWARE: &str = "/usr/libexec/larks/ffmpeg-hw";
 const SAMPLE: usize = 4;
 /// Sound written at a time, in samples: 20 ms.
 const CHUNK: usize = RATE as usize / 50;
@@ -201,11 +203,21 @@ impl Shared {
 
     /// Starts FFmpeg with `arguments` and gives what it writes. None once
     /// the run was stopped, so that no reader outlives it.
-    fn reader(&self, path: &Path, from: f64, arguments: &[String]) -> Option<std::process::ChildStdout> {
-        let mut command = Command::new("ffmpeg");
+    /// Has FFmpeg read `path`, by `decoder` if one is named.
+    fn reader(
+        &self,
+        path: &Path,
+        from: f64,
+        decoder: Option<&str>,
+        arguments: &[String],
+    ) -> Option<std::process::ChildStdout> {
+        let mut command = Command::new(if decoder.is_some() { HARDWARE } else { "ffmpeg" });
         command.args(["-v", "error", "-nostdin"]);
         if from > 0.0 {
             command.args(["-ss", &format!("{from:.3}")]);
+        }
+        if let Some(decoder) = decoder {
+            command.args(["-c:v", decoder]);
         }
         command.arg("-i").arg(file(path)).args(arguments).arg("-");
         command.stdin(Stdio::null()).stdout(Stdio::piped());
@@ -308,7 +320,10 @@ impl Run {
         if let Some((video, size)) = video {
             let (shared, path) = (shared.clone(), path.clone());
             std::thread::spawn(move || {
-                let some = pictures(&shared, &path, &video, size, from);
+                // The processor takes what the hardware can't.
+                let hardware = hardware(&video.codec);
+                let some = hardware.is_some_and(|_| pictures(&shared, &path, &video, size, from, hardware))
+                    || !shared.stopped() && pictures(&shared, &path, &video, size, from, None);
                 if !some && !shared.stopped() {
                     let _ = shared.events.send_blocking(Event::Blind);
                 }
@@ -345,15 +360,26 @@ impl Run {
     }
 }
 
+/// The phone's own decoder for `codec`, which takes far less power, if what
+/// uses it is installed.
+fn hardware(codec: &str) -> Option<&'static str> {
+    match codec {
+        _ if !Path::new(HARDWARE).exists() => None,
+        "h264" => Some("h264_v4l2m2m"),
+        "hevc" => Some("hevc_v4l2m2m"),
+        _ => None,
+    }
+}
+
 /// Shows the pictures as their time comes. True if there were any.
-fn pictures(shared: &Shared, path: &Path, video: &Video, size: (u32, u32), from: f64) -> bool {
+fn pictures(shared: &Shared, path: &Path, video: &Video, size: (u32, u32), from: f64, decoder: Option<&str>) -> bool {
     let (width, height) = size;
     let arguments = [
         "-map", "0:V:0", "-vf", &format!("scale={width}:{height}:flags=bilinear"), "-r", &format!("{:.4}", video.rate),
         "-pix_fmt", "bgra", "-f", "rawvideo",
     ]
     .map(str::to_owned);
-    let Some(mut out) = shared.reader(path, from, &arguments) else {
+    let Some(mut out) = shared.reader(path, from, decoder, &arguments) else {
         return false;
     };
     widen(&out);
@@ -425,7 +451,7 @@ fn sounds(shared: &Shared, path: &Path, from: f64) -> bool {
     let rate = RATE.to_string();
     let arguments =
         ["-map", "0:a:0", "-ac", "2", "-ar", &rate, "-c:a", "pcm_s16le", "-f", "s16le"].map(str::to_owned);
-    let Some(mut out) = shared.reader(path, from, &arguments) else {
+    let Some(mut out) = shared.reader(path, from, None, &arguments) else {
         return false;
     };
     let mut sound = match Sound::open(RATE) {

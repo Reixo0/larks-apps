@@ -4,8 +4,8 @@
 use std::time::{Duration, Instant};
 
 use gpui::{
-    Context, DispatchPhase, Div, FontWeight, ObjectFit, SharedString, Stateful, TouchEvent, TouchPhase, Window, canvas,
-    div, img, prelude::*, px, relative,
+    Context, DispatchPhase, Div, FontWeight, ObjectFit, SharedString, Stateful, TouchEvent, TouchPhase, Transformation, Window,
+    canvas, div, img, percentage, prelude::*, px, relative,
 };
 use larks_look::mobile;
 use larks_look::words::{fill, tr};
@@ -31,7 +31,79 @@ const SIDE: f32 = 24.0;
 /// The buttons' row over a video, and what lies at its top and bottom.
 const ROW: f32 = 96.0;
 const TOP: f32 = 64.0;
+/// How far from the middle the outer ones of the buttons reach.
+const BUTTONS: f32 = 116.0;
 const LOW: f32 = 112.0;
+
+/// How long skips add up, and how long their sign then takes to go.
+const STACK: Duration = Duration::from_millis(800);
+const FADE: Duration = Duration::from_millis(250);
+
+/// The taps on a video, and what they skip.
+#[derive(Default)]
+pub struct Taps {
+    /// One that waits for a second.
+    first: Option<(Instant, isize)>,
+    skip: Option<Skip>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Skip {
+    side: isize,
+    seconds: u32,
+    since: Instant,
+    last: Instant,
+}
+
+#[derive(Debug, PartialEq)]
+enum Tap {
+    /// Shows or hides the buttons.
+    Toggle,
+    Wait,
+    Skip,
+}
+
+impl Taps {
+    /// Two at a side skip, and each one after them skips on.
+    fn tap(&mut self, side: isize, now: Instant) -> Tap {
+        let first = self.first.take();
+        if side == 0 {
+            return Tap::Toggle;
+        }
+        match &mut self.skip {
+            Some(skip) if skip.side == side && now - skip.last < STACK => {
+                skip.seconds += SKIP as u32;
+                skip.last = now;
+                return Tap::Skip;
+            }
+            _ => {}
+        }
+        if first.is_some_and(|(when, at)| at == side && now - when < TWICE) {
+            self.skip = Some(Skip { side, seconds: SKIP as u32, since: now, last: now });
+            return Tap::Skip;
+        }
+        self.first = Some((now, side));
+        Tap::Wait
+    }
+
+    /// Whether the first tap stayed alone and counts as one.
+    fn alone(&mut self, now: Instant) -> bool {
+        self.first.take_if(|(when, _)| now.saturating_duration_since(*when) >= TWICE).is_some()
+    }
+
+    /// What was skipped, and how much its sign shows.
+    fn sign(&self, now: Instant) -> Option<(Skip, f32)> {
+        let skip = self.skip?;
+        let idle = now.saturating_duration_since(skip.last);
+        let gone = idle.saturating_sub(STACK).as_secs_f32() / FADE.as_secs_f32();
+        let come = now.saturating_duration_since(skip.since).as_secs_f32() / 0.1;
+        (gone < 1.0).then(|| (skip, come.min(1.0 - gone)))
+    }
+
+    pub fn running(&self, now: Instant) -> bool {
+        self.first.is_some() || self.sign(now).is_some()
+    }
+}
 
 /// What a tap at `x` of `width` skips when it is the second: the thirds at
 /// the sides go back and on.
@@ -65,7 +137,7 @@ impl Files {
             touched: Instant::now(),
             scrub: None,
             finger: None,
-            tapped: None,
+            taps: Taps::default(),
         });
         self.moves.viewer = Way::at(0.0);
         self.moves.viewer.go(1.0, self.look.tween(moves::SLIDE), Instant::now());
@@ -85,8 +157,9 @@ impl Files {
     }
 
     pub(super) fn follow_media(&mut self, now: Instant, cx: &mut Context<Self>) {
-        let ((width, height), scale) = self.extent;
-        let Some(Viewer::Media { entry, bars, touched, scrub, .. }) = &mut self.viewer else {
+        let ((width, _), scale) = self.extent;
+        let (height, _) = self.stage();
+        let Some(Viewer::Media { entry, bars, touched, scrub, taps, .. }) = &mut self.viewer else {
             return;
         };
         let playback = self.playback.read(cx);
@@ -99,6 +172,10 @@ impl Files {
         if entry.kind != Kind::Video {
             return;
         }
+        if taps.alone(now) {
+            *bars = !*bars;
+            *touched = now;
+        }
         let plays = !playback.held() && playback.picture.is_some() && !playback.blind;
         if *bars && plays && scrub.is_none() && now.duration_since(*touched) > STAY {
             *bars = false;
@@ -109,18 +186,35 @@ impl Files {
         self.playback.update(cx, |playback, cx| playback.fit(window, cx));
     }
 
-    /// What a video asks of the window: the whole screen while nothing lies
-    /// over it, and that it stays on.
+    /// Notes how high the status bar is, by what the window grows over it.
+    pub(super) fn measure(&mut self, full: bool) {
+        let (width, height) = self.extent.0;
+        if !full {
+            self.bare = (width, height);
+        } else if self.bare.0 == width && height > self.bare.1 {
+            self.status = height - self.bare.1;
+        }
+    }
+
+    /// How high the screen is, and how much of it is above the window. What
+    /// is placed by it does not move when the window comes to cover it all.
+    fn stage(&self) -> (f32, f32) {
+        let (width, height) = self.extent.0;
+        let above = if self.bare == (width, height) { self.status } else { 0.0 };
+        (height + above, above)
+    }
+
+    /// What a video asks of the window: the whole screen for as long as it is
+    /// there, so nothing moves, and that it stays on.
     pub(super) fn watch_window(&mut self, window: &Window, cx: &mut Context<Self>) {
         let video = match &self.viewer {
-            Some(Viewer::Media { entry, bars, .. }) if entry.kind == Kind::Video => Some(!*bars),
-            _ => None,
+            Some(Viewer::Media { entry, .. }) => entry.kind == Kind::Video,
+            _ => false,
         };
-        window.keep_screen_on(video.is_some() && !self.playback.read(cx).held());
-        let full = video.unwrap_or(false);
-        if full != self.full {
-            self.full = full;
-            if window.is_fullscreen() != full {
+        window.keep_screen_on(video && !self.playback.read(cx).held());
+        if video != self.full {
+            self.full = video;
+            if window.is_fullscreen() != video {
                 window.toggle_fullscreen();
             }
         }
@@ -147,12 +241,12 @@ impl Files {
         now: Instant,
         cx: &mut Context<Self>,
     ) -> Div {
-        let Viewer::Media { entry, scrub, .. } = viewer else {
+        let Viewer::Media { entry, scrub, taps, .. } = viewer else {
             return layer;
         };
         let scrubbed = scrub.map(|(_, part)| part);
         if entry.kind == Kind::Video {
-            self.video(layer, entry, scrubbed, there, window, now, cx)
+            self.video(layer, entry, taps, scrubbed, there, window, now, cx)
         } else {
             // Rises from the bar it comes from.
             layer.top(px(window.1 * (1. - there))).bottom(px(-window.1 * (1. - there))).child(self.song(
@@ -166,6 +260,7 @@ impl Files {
         &self,
         layer: Div,
         entry: &Entry,
+        taps: &Taps,
         scrubbed: Option<f32>,
         there: f32,
         window: (f32, f32),
@@ -173,14 +268,18 @@ impl Files {
         cx: &mut Context<Self>,
     ) -> Div {
         let white = gpui::white();
+        let (high, above) = self.stage();
+        let middle = high / 2. - above;
+        // The status bar's room, for the buttons to stay out of.
+        let top = self.status - above;
         let playback = self.playback.read(cx);
         let picture = playback.picture.as_ref().map(|image| {
             let size = image.size(0);
-            let [x, y, width, height] = fit(size.width.0 as f32, size.height.0 as f32, window);
+            let [x, y, width, height] = fit(size.width.0 as f32, size.height.0 as f32, (window.0, high));
             img(image.clone())
                 .absolute()
                 .left(px(x))
-                .top(px(y))
+                .top(px(y - above))
                 .w(px(width))
                 .h(px(height))
                 .object_fit(ObjectFit::Fill)
@@ -198,12 +297,13 @@ impl Files {
                     .absolute()
                     .left(dp(32.))
                     .right(dp(32.))
-                    .top(px(window.1 / 2. + mobile::dp(ROW / 2.)))
+                    .top(px(middle + mobile::dp(ROW / 2.)))
                     .text_center()
                     .text_size(sp(14.))
                     .text_color(white.opacity(there))
                     .child(text)
             }))
+            .children(taps.sign(now).map(|(skip, shown)| self.skipped(skip, shown * there, (window.0, high), middle, now)))
             .when(bars > 0.0, |layer| {
                 layer.child(
                     div()
@@ -216,7 +316,8 @@ impl Files {
                                 .top_0()
                                 .left_0()
                                 .right_0()
-                                .h(dp(TOP))
+                                .h(px(top + mobile::dp(TOP)))
+                                .pt(px(top))
                                 .px(dp(4.))
                                 .flex()
                                 .items_center()
@@ -243,7 +344,7 @@ impl Files {
                                 .absolute()
                                 .left_0()
                                 .right_0()
-                                .top(px((window.1 - mobile::dp(ROW)) / 2.))
+                                .top(px(middle - mobile::dp(ROW) / 2.))
                                 .h(dp(ROW))
                                 .flex()
                                 .items_center()
@@ -267,6 +368,50 @@ impl Files {
                         ),
                 )
             })
+    }
+
+    /// The sign of a skip: a round part of the side that was tapped, with
+    /// arrows and how far it went in all.
+    fn skipped(&self, skip: Skip, shown: f32, (wide, high): (f32, f32), middle: f32, now: Instant) -> Div {
+        let white = gpui::white();
+        let across = wide * 0.4;
+        let round = high.max(wide) * 1.2;
+        let back = skip.side < 0;
+        // Each tap lights it up again.
+        let fresh = 1. - (now.saturating_duration_since(skip.last).as_secs_f32() / 0.3).min(1.);
+        let step = now.saturating_duration_since(skip.since).as_secs_f32() / 0.2;
+        let arrows = (0..3).map(|index| {
+            let turn = if back { 2 - index } else { index };
+            let lit = 1. - ((step - turn as f32).rem_euclid(4.) / 3.).min(1.);
+            let arrow = icon(Icon::Play, dp(20.), white.opacity(0.25 + 0.75 * lit));
+            if back { arrow.with_transformation(Transformation::rotate(percentage(0.5))) } else { arrow }
+        });
+        let words = fill("{seconds} seconds", &[("seconds", &skip.seconds.to_string())]);
+        let disc = div()
+            .absolute()
+            .top(px(middle - round / 2.))
+            .size(px(round))
+            .rounded_full()
+            .bg(white.opacity(0.14 + 0.14 * fresh));
+        let sign = div()
+            .absolute()
+            .top(px(middle - mobile::dp(24.)))
+            .w(px(across * 0.92))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(dp(4.))
+            .text_color(white)
+            .text_size(sp(14.))
+            .font_weight(weight(FontWeight::MEDIUM))
+            .child(div().flex().children(arrows))
+            .child(words);
+        let (disc, sign) = if back {
+            (disc.left(px(across - round)), sign.left_0())
+        } else {
+            (disc.right(px(across - round)), sign.right_0())
+        };
+        div().absolute().inset_0().overflow_hidden().opacity(shown).child(disc).child(sign)
     }
 
     /// Why it can't be played, if it can't.
@@ -375,6 +520,7 @@ impl Files {
             .child(
                 div()
                     .id("play")
+                    .relative()
                     .size(dp(72.))
                     .flex()
                     .items_center()
@@ -385,8 +531,10 @@ impl Files {
                     .active(|style| style.opacity(0.8))
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
+                        this.pulse("play");
                         this.toggle_media(cx);
                     }))
+                    .children(self.pulsing("play", 72., ink))
                     .child(icon(if held { Icon::Play } else { Icon::Pause }, dp(36.), on_disc)),
             )
             .child(step("next", Icon::SkipNext, 1, next, cx))
@@ -490,6 +638,8 @@ impl Files {
     /// Taps on a video: one shows or hides the buttons, two at a side skip.
     fn taps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity().downgrade();
+        let (high, above) = self.stage();
+        let (middle, top) = (high / 2. - above, self.status - above);
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -501,7 +651,7 @@ impl Files {
                         if files.dialog.is_some() {
                             return;
                         }
-                        let Some(Viewer::Media { bars, touched, finger, tapped, .. }) = &mut files.viewer else {
+                        let Some(Viewer::Media { bars, touched, finger, taps, .. }) = &mut files.viewer else {
                             return;
                         };
                         let now = Instant::now();
@@ -509,10 +659,10 @@ impl Files {
                             let (y, height) = (f32::from(event.position.y), f32::from(bounds.size.height));
                             // The buttons have their own say.
                             let taken = *bars
-                                && (y < mobile::dp(TOP)
+                                && (y < top + mobile::dp(TOP)
                                     || y > height - mobile::dp(LOW)
-                                    || (y - height / 2.).abs() < mobile::dp(ROW / 2.)
-                                        && side(f32::from(event.position.x), f32::from(bounds.size.width)) == 0);
+                                    || (y - middle).abs() < mobile::dp(ROW / 2.)
+                                        && (f32::from(event.position.x - bounds.center().x)).abs() < mobile::dp(BUTTONS));
                             if finger.is_none() && !taken {
                                 *finger = Some((event.id, event.position, now));
                             }
@@ -528,19 +678,18 @@ impl Files {
                             return;
                         }
                         let at = side(f32::from(from.x), f32::from(bounds.size.width));
-                        // The second tap undoes what the first did.
-                        *bars = !*bars;
-                        *touched = now;
-                        let twice = tapped.take().is_some_and(|(when, side)| side == at && now - when < TWICE);
-                        if !twice {
-                            *tapped = Some((now, at));
-                        } else if at != 0 {
-                            // A third tap skips on.
-                            *tapped = Some((now, at));
-                            *bars = true;
-                            files.playback.update(cx, |playback, cx| {
-                                playback.go(playback.at() + at as f64 * SKIP, cx)
-                            });
+                        match taps.tap(at, now) {
+                            Tap::Toggle => {
+                                *bars = !*bars;
+                                *touched = now;
+                            }
+                            Tap::Wait => {}
+                            Tap::Skip => {
+                                *bars = false;
+                                files.playback.update(cx, |playback, cx| {
+                                    playback.go(playback.at() + at as f64 * SKIP, cx)
+                                });
+                            }
                         }
                         cx.notify();
                     });
@@ -622,6 +771,25 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taps_at_a_side_add_up_and_one_alone_counts_later() {
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        let mut taps = Taps::default();
+        assert_eq!(taps.tap(1, at(0)), Tap::Wait);
+        assert!(!taps.alone(at(100)));
+        assert_eq!(taps.tap(1, at(200)), Tap::Skip);
+        assert_eq!(taps.tap(1, at(800)), Tap::Skip);
+        assert_eq!(taps.sign(at(900)).map(|(skip, _)| (skip.side, skip.seconds)), Some((1, 20)));
+        // The other side begins anew, and an old tap is no first one.
+        assert_eq!(taps.tap(-1, at(1000)), Tap::Wait);
+        assert!(taps.alone(at(1400)) && !taps.alone(at(1500)));
+        assert_eq!(taps.tap(1, at(3000)), Tap::Wait);
+        assert!(taps.sign(at(3000)).is_none());
+        assert_eq!(taps.tap(0, at(3100)), Tap::Toggle);
+        assert!(!taps.running(at(3200)));
+    }
 
     #[test]
     fn the_sides_skip_and_the_middle_does_not() {

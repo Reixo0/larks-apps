@@ -12,6 +12,7 @@ use image::{DynamicImage, Frame, ImageDecoder, ImageReader, Limits, RgbaImage};
 
 use crate::entries::{Entry, Kind};
 use crate::places::home;
+use crate::player::HARDWARE;
 
 /// Side of a thumbnail and longest side of a picture on the whole screen, px.
 const THUMBNAIL: u32 = 320;
@@ -54,9 +55,13 @@ fn decode(path: &Path) -> Option<DynamicImage> {
 /// A frame of `path` as ffmpeg sees it, `longest` px at most: videos, and
 /// pictures of kinds that are not read here.
 fn frame(path: &Path, second: &str, longest: u32) -> Option<DynamicImage> {
+    frame_by("ffmpeg", "png", path, second, longest)
+}
+
+fn frame_by(program: &str, codec: &str, path: &Path, second: &str, longest: u32) -> Option<DynamicImage> {
     // Going to the very start would pass over a song's cover.
     let from = if second == "0" { &[][..] } else { &["-ss", second][..] };
-    let output = Command::new("ffmpeg")
+    let output = Command::new(program)
         .args(["-v", "error"])
         .args(from)
         .arg("-i")
@@ -65,7 +70,7 @@ fn frame(path: &Path, second: &str, longest: u32) -> Option<DynamicImage> {
         .arg(format!(
             "scale='min({longest},iw)':'min({longest},ih)':force_original_aspect_ratio=decrease"
         ))
-        .args(["-f", "image2pipe", "-c:v", "png", "-"])
+        .args(["-f", "image2pipe", "-c:v", codec, "-"])
         .stdin(Stdio::null())
         .output()
         .ok()?;
@@ -94,7 +99,10 @@ pub fn thumbnail(entry: &Entry) -> Option<Arc<RenderImage>> {
         return Some(render(image.into_rgba8()));
     }
     let image = match entry.kind {
-        Kind::Video => frame(&entry.path, "1", 2 * THUMBNAIL).or_else(|| frame(&entry.path, "0", 2 * THUMBNAIL)),
+        Kind::Video => frame(&entry.path, "1", 2 * THUMBNAIL)
+            .or_else(|| frame(&entry.path, "0", 2 * THUMBNAIL))
+            // Those the processor has no decoder for.
+            .or_else(|| frame_by(HARDWARE, "ppm", &entry.path, "0", 2 * THUMBNAIL)),
         _ => decode(&entry.path).or_else(|| frame(&entry.path, "0", 2 * THUMBNAIL)),
     }?;
     // The middle square: every place it is drawn in is one.

@@ -55,8 +55,7 @@ pub enum Viewer {
         scrub: Option<(TouchId, f32)>,
         /// The finger on the video, where and when it came down.
         finger: Option<(TouchId, Point<Pixels>, Instant)>,
-        /// The last tap, for a second one to skip.
-        tapped: Option<(Instant, isize)>,
+        taps: super::listen::Taps,
     },
     Pages(super::pages::Pages),
     Text {
@@ -506,14 +505,39 @@ impl Files {
             .flex()
             .items_center()
             .justify_center()
+            .relative()
             .rounded_full()
             .cursor_pointer()
             .active(move |style| style.bg(ink.opacity(0.14)))
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();
+                this.pulse(id);
                 action(this, window, cx)
             }))
+            .children(self.pulsing(id, mobile::TOUCH, ink))
             .child(icon(glyph, dp(24.), ink))
+    }
+
+    /// Has a circle go out from the button `id`.
+    pub(super) fn pulse(&mut self, id: &'static str) {
+        self.moves.pulse = Some((id, self.look.tween(moves::PULSE)));
+    }
+
+    /// The circle that goes out from the button `id`, `size` dp wide.
+    pub(super) fn pulsing(&self, id: &'static str, size: f32, ink: gpui::Hsla) -> Option<Div> {
+        let now = Instant::now();
+        let (_, tween) = self.moves.pulse.as_ref().filter(|(pressed, tween)| *pressed == id && tween.running(now))?;
+        let gone = larks_look::decelerate(tween.progress(now));
+        let wide = size * (0.6 + 0.9 * gone);
+        Some(
+            div()
+                .absolute()
+                .left(dp((size - wide) / 2.))
+                .top(dp((size - wide) / 2.))
+                .size(dp(wide))
+                .rounded_full()
+                .bg(ink.opacity(0.32 * (1. - gone))),
+        )
     }
 }
 

@@ -16,6 +16,8 @@ pub const SLIDE: u64 = 300;
 pub const COME: u64 = 220;
 pub const GO: u64 = 150;
 pub const SHUFFLE: u64 = 250;
+/// The circle that goes out from a button that was pressed.
+pub const PULSE: u64 = 450;
 /// How far the page pushed aside moves, in widths.
 const PARALLAX: f32 = 0.3;
 

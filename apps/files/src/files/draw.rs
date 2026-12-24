@@ -1161,6 +1161,7 @@ impl Render for Files {
         let size = window.viewport_size();
         let (width, height) = (f32::from(size.width), f32::from(size.height));
         self.extent = ((width, height), window.scale_factor());
+        self.measure(window.is_fullscreen());
         self.follow(now, cx);
         self.watch_window(window, cx);
         if self.animating(now) {

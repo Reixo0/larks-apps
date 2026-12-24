@@ -171,6 +171,8 @@ struct Moves {
     bars: Shown<()>,
     /// The bar of the song that plays.
     player: Shown<()>,
+    /// The button that was pressed last, and its pulse.
+    pulse: Option<(&'static str, Tween)>,
     /// Where the pictures of the page are, for one to grow out of.
     faces: Rc<RefCell<HashMap<PathBuf, Bounds<Pixels>>>>,
 }
@@ -199,6 +201,9 @@ pub struct Files {
     extent: ((f32, f32), f32),
     /// Whether it was made to cover the status bar.
     full: bool,
+    /// Its size when it does not, and how high the status bar is.
+    bare: (f32, f32),
+    status: f32,
     toast: Option<(Toast, Task<()>)>,
     /// Put in the bin last, to bring back while its notice shows.
     undo: Option<(Vec<Binned>, Instant)>,
@@ -298,6 +303,7 @@ impl Files {
                 gone_viewer: None,
                 bars: Shown::new(),
                 player: Shown::new(),
+                pulse: None,
                 faces: Rc::default(),
             },
             dialog: None,
@@ -306,6 +312,8 @@ impl Files {
             playback: playback.clone(),
             extent: ((0.0, 0.0), 1.0),
             full: false,
+            bare: (0.0, 0.0),
+            status: 0.0,
             toast: None,
             undo: None,
             keyboard: 0.0,
@@ -1236,6 +1244,8 @@ impl Files {
             || moves.viewer.running(now)
             || moves.bars.way.running(now)
             || moves.player.way.running(now)
+            || moves.pulse.as_ref().is_some_and(|(_, tween)| tween.running(now))
+            || matches!(&self.viewer, Some(Viewer::Media { taps, .. }) if taps.running(now))
             || matches!(&self.viewer, Some(Viewer::Pages(pages)) if pages.moves(now))
             || matches!(&self.viewer, Some(Viewer::Picture { offset, .. }) if offset.running(now))
             || self.picker.as_ref().is_some_and(|picker| picker.risen.running(now))
