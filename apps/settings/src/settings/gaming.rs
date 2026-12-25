@@ -942,7 +942,7 @@ impl Settings {
         parts.push(ctrl_island);
 
         // --- Custom performance profile ---
-        parts.push(self.chip_row("Custom performance profile (for Gaming Menu)"));
+        parts.push(self.chip_row("Custom performance"));
 
         let cpu0_shown = state
             .cpu0_freqs_khz
@@ -965,7 +965,7 @@ impl Settings {
                 "gaming.cpu0_max",
                 None,
                 "Performance CPU max",
-                Some("Cores 0–5 frequency cap".into()),
+                Some("Cores 0–5. A game set to Custom starts from these limits".into()),
                 cpu0_shown.into(),
                 index_to_level(state.cpu0_max_idx, state.cpu0_freqs_khz.len()),
                 live,
