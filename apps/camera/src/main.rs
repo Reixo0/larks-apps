@@ -2,6 +2,7 @@ mod camera;
 mod engine;
 mod library;
 mod words;
+mod zoom;
 
 use gpui::{
     App, Bounds, Focusable, KeyBinding, TitlebarOptions, WindowBackgroundAppearance, WindowBounds,

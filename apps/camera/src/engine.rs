@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use braun::client::{self, Info, Session};
-use braun::proto::{Reply, Request};
+use braun::proto::{Flash, Reply, Request};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 
@@ -71,6 +71,10 @@ pub enum Command {
     /// Crop the middle `1 / zoom` of the frame, in the preview and the
     /// photos.
     Zoom(f32),
+    /// Show the scene this many stops brighter than metered.
+    Bias(f32),
+    /// When photos are taken with the light on.
+    Flash(Flash),
 }
 
 pub enum Event {
@@ -141,6 +145,8 @@ struct Engine {
     /// The camera the window picked; until it does, the main back one.
     wanted: Option<String>,
     zoom: f32,
+    bias: f32,
+    flash: Flash,
     shown: bool,
     /// The camera asked for and not failed since.
     open: Option<String>,
@@ -159,6 +165,8 @@ pub fn run(inbox: Inbox, events: async_channel::Sender<Event>) {
         cameras: Vec::new(),
         wanted: None,
         zoom: 1.0,
+        bias: 0.0,
+        flash: Flash::Off,
         shown: true,
         open: None,
         stalled: false,
@@ -210,7 +218,9 @@ impl Engine {
                 Ok((session, cameras)) => {
                     let _ = self.events.send_blocking(Event::Cameras(cameras.clone()));
                     self.cameras = cameras;
-                    let _ = session.send(&Request::Zoom(self.zoom), &[]);
+                    for request in [Request::Zoom(self.zoom), Request::Bias(self.bias), Request::Flash(self.flash)] {
+                        let _ = session.send(&request, &[]);
+                    }
                     self.session = Some(session);
                 }
                 Err(error) => return self.failed(format!("camera service: {error}")),
@@ -261,6 +271,14 @@ impl Engine {
             Command::Zoom(zoom) => {
                 self.zoom = zoom;
                 self.send(&Request::Zoom(zoom), &[]);
+            }
+            Command::Bias(stops) => {
+                self.bias = stops;
+                self.send(&Request::Bias(stops), &[]);
+            }
+            Command::Flash(flash) => {
+                self.flash = flash;
+                self.send(&Request::Flash(flash), &[]);
             }
             Command::Focus(x, y) => {
                 self.send(&Request::Focus(x, y), &[]);

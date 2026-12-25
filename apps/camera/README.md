@@ -12,8 +12,8 @@ It keeps to Larks's mobile materials
 on its picture, so it is always dark, on black, whatever the appearance, with
 raised islands for its controls and glass only over its own picture. The
 preview is centred in the camera's upright aspect. Above it, a pill holds the
-timer (off, 3 s, 10 s; the shutter shows a stop while it counts) and the
-rule-of-thirds grid. On the preview, the lenses facing that way, by the
+flash (off, automatic, on), on a camera that has one, the timer (off, 3 s,
+10 s; the shutter shows a stop while it counts) and the rule-of-thirds grid. On the preview, the lenses facing that way, by the
 main camera's zoom each shows: the way's own camera at 1x and 2x, where 2x
 crops the middle of the frame in the preview, its metering and the photo,
 and each other camera the device places against the main one in braun's
@@ -22,17 +22,14 @@ turning arc while photos develop, the shutter and the camera switch, which
 opens the other way's own camera.
 A tap on the preview focuses there, on a camera that can focus.
 
-The gallery (`src/camera/gallery.rs`, `src/library.rs`) shows the photos one
-by one: swipe between them, tap to hide the bars, double tap to zoom in
-around the tap (2.5x, from the whole photo decoded for it) and out again;
-a zoomed photo pans freely and keeps going after a fling. Its bars and
-panels are smoke over the backdrop blur. The top bar has the day,
-time and place, the bottom bar All photos, Info (date, size, file, and the
-exposure when the raw notes are kept) and Delete, with a confirmation. The
-JPEG and its thumbnail go; a kept raw stays. All photos is a grid by day.
-Thumbnails are cached in `~/.cache/larks-camera/thumbnails`; photos are
-decoded screen-sized on a thread of their own, the shown one and its
-neighbours only. The camera is closed while the gallery is open.
+Beside where it was tapped, a line with a sun on it offers the brightness:
+a finger moved up or down anywhere on the preview changes it by up to two
+stops, until the next tap or camera. Two fingers zoom (`src/zoom.rs`), up to
+8x, and change between the back cameras on the way.
+
+The last photo opens in the app for photos, Gallery, which also deletes and
+shares it. Its thumbnail is made on a thread of its own and cached in
+`~/.cache/larks-camera/thumbnails` (`src/library.rs`).
 
 While Larks suspends the window (minimized, or not in front), the camera is
 closed, and it opens again when the window is shown.
@@ -42,7 +39,8 @@ closed, and it opens again when the window is shown.
 Photos are JPEGs at the sensor's full output in
 `~/Pictures/Camera/IMG_<date>_<time>.jpg`. braun writes each into
 `<name>.jpg.partial`, which the app renames once braun says it is whole.
-The arc on the last photo turns while photos develop.
+The arc on the last photo turns while photos develop. Each has its date and
+time, the phone and the exposure in it as EXIF, and never a place.
 
 ## Raw frames for tuning
 

@@ -232,6 +232,10 @@ pub enum Icon {
     Play,
     Zip,
     FileText,
+    FlashOn,
+    FlashOff,
+    FlashAuto,
+    Sun,
 }
 
 const ALL: &[Icon] = & [
@@ -455,6 +459,10 @@ const ALL: &[Icon] = & [
     Icon::Play,
     Icon::Zip,
     Icon::FileText,
+    Icon::FlashOn,
+    Icon::FlashOff,
+    Icon::FlashAuto,
+    Icon::Sun,
 ];
 
 impl Icon {
@@ -680,6 +688,10 @@ impl Icon {
             Icon::Play => "play",
             Icon::Zip => "zip",
             Icon::FileText => "file-text",
+            Icon::FlashOn => "flash-on",
+            Icon::FlashOff => "flash-off",
+            Icon::FlashAuto => "flash-auto",
+            Icon::Sun => "sun",
         }
     }
 
@@ -703,6 +715,10 @@ impl Icon {
             Icon::Play => include_str!("../icons/play.svg"),
             Icon::Zip => include_str!("../icons/zip.svg"),
             Icon::FileText => include_str!("../icons/file-text.svg"),
+            Icon::FlashOn => include_str!("../icons/flash-on.svg"),
+            Icon::FlashOff => include_str!("../icons/flash-off.svg"),
+            Icon::FlashAuto => include_str!("../icons/flash-auto.svg"),
+            Icon::Sun => include_str!("../icons/sun.svg"),
             Icon::AccessAudio => include_str!("../icons/a11y-audio.svg"),
             Icon::AccessCaption => include_str!("../icons/a11y-caption.svg"),
             Icon::AccessCaptioning => include_str!("../icons/a11y-captioning.svg"),
