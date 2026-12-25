@@ -17,8 +17,7 @@ photo, and each other camera the device places against the main one in braun's
 calibration, such as an ultrawide at .6. Under it are the last photo, with a
 turning arc while photos develop, the shutter and the camera switch, which
 opens the other way's own camera, and at the bottom the settings (flash,
-timer, rule-of-thirds grid), photo or video, and the brightness. Videos cannot
-be recorded yet.
+timer, rule-of-thirds grid), photo or video, and the brightness.
 
 The screen stays upright however the phone is held. steinerd says how
 (`src/tilt.rs`), and the icons, numbers, settings and last photo turn to be
@@ -46,6 +45,22 @@ Photos are JPEGs at the sensor's full output in
 `<name>.jpg.partial`, which the app renames once braun says it is whole.
 The arc on the last photo turns while photos develop. Each has its date and
 time, the phone and the exposure in it as EXIF, and never a place.
+
+## Videos
+
+Videos are MP4s in `~/Pictures/Camera/VID_<date>_<time>.mp4`: 16:9, 30 frames
+a second, H.264 from the phone's encoder, 1080p, or 720p from a sensor
+without the pixels for more. Going back, hiding the window or closing it ends
+one, and a video keeps to the camera it began with. The flash is on or off for
+as long as it lasts.
+
+braun renders and encodes the picture into a pipe, and ffmpeg, run as a
+program, puts it into the file with the sound of the microphone as AAC
+(`src/film.rs`), levelled so that voices are heard and loud sounds do not
+clip. A video's picture is as wide as the phone, so the shutter and what is
+over the picture go on it. Both carry the clock's times, so a frame left out moves
+nothing. A phone without a microphone records without sound. The file can be
+played even if Camera is killed: ffmpeg ends it once braun closes the pipe.
 
 ## Raw frames for tuning
 

@@ -41,6 +41,15 @@ const RELEASE_PRESSED: f32 = 70.0;
 const RELEASE_BUSY: f32 = 60.0;
 /// The stop square the shutter shows during the timer, dp.
 const STOP: f32 = 26.0;
+/// The release for a video, dp, and its square while one is recorded.
+const RECORD: u32 = 0xE5_3935;
+const RECORD_SIZE: f32 = 62.0;
+const RECORD_STOP: f32 = 34.0;
+/// How long the video is, on the picture, dp.
+const TIME: (f32, f32) = (76.0, 30.0);
+const TIME_AWAY: f32 = 12.0;
+/// A video's long side to its short one.
+const WIDE: f32 = 16.0 / 9.0;
 /// The last photo and the camera switch, dp, and how far their middles are
 /// from the shutter's.
 const SIDE: f32 = 59.0;
@@ -103,6 +112,17 @@ enum State {
     Opening,
     Live,
     Failed(SharedString),
+}
+
+/// The video, from the shutter until its file is there.
+#[derive(Clone, Copy, PartialEq)]
+enum Film {
+    None,
+    /// Asked for, and to be cut as soon as it has begun if so.
+    Asked { cut: bool },
+    Since(Instant),
+    /// The picture has ended; the file has not.
+    Ending,
 }
 
 struct Mark {
@@ -174,6 +194,9 @@ pub struct Camera {
     /// When the timer takes the photo.
     countdown: Option<Instant>,
     _countdown: Option<Task<()>>,
+    /// The shutter records videos.
+    video: bool,
+    film: Film,
     /// The burst is being taken.
     capturing: bool,
     /// Photos being developed.
@@ -269,6 +292,8 @@ impl Camera {
             timer: 0,
             countdown: None,
             _countdown: None,
+            video: false,
+            film: Film::None,
             capturing: false,
             developing: 0,
             flash: None,
@@ -390,6 +415,25 @@ impl Camera {
                 self.tell();
             }
             Event::Captured => self.capturing = false,
+            Event::Recording => {
+                let cut = self.film == Film::Asked { cut: true };
+                self.film = Film::Since(Instant::now());
+                if cut {
+                    self.cut();
+                }
+            }
+            Event::Ended => self.film = Film::Ending,
+            Event::Filmed(filmed) => {
+                self.film = Film::None;
+                match filmed {
+                    Ok(path) => {
+                        self.last = Some(path.clone());
+                        let _ = self.library.try_send(path);
+                        self.arriving = true;
+                    }
+                    Err(error) => self.note(error),
+                }
+            }
             Event::Saved(path) => {
                 self.developing = self.developing.saturating_sub(1);
                 self.last = Some(path.clone());
@@ -521,7 +565,10 @@ impl Camera {
     /// The shutter: the photo now, or after the timer; during the timer, a
     /// stop.
     fn release(&mut self, cx: &mut Context<Self>) {
-        if self.countdown.is_some() {
+        if self.filming() {
+            self.cut();
+            cx.notify();
+        } else if self.countdown.is_some() {
             self.cancel_countdown();
             cx.notify();
         } else if self.timer > 0 {
@@ -563,11 +610,52 @@ impl Camera {
         self._countdown = None;
     }
 
+    /// A video is being recorded, or about to be: its camera stays.
+    fn filming(&self) -> bool {
+        matches!(self.film, Film::Asked { .. } | Film::Since(_))
+    }
+
+    /// Ends the video.
+    fn cut(&mut self) {
+        match &mut self.film {
+            Film::Asked { cut } => *cut = true,
+            Film::Since(_) => {
+                if self.commands.try_send(Command::Cut).is_ok() {
+                    self.film = Film::Ending;
+                }
+            }
+            Film::None | Film::Ending => {}
+        }
+    }
+
+    /// The shutter takes photos, or records videos.
+    fn choose_mode(&mut self, video: bool, cx: &mut Context<Self>) {
+        if video == self.video || self.film != Film::None {
+            return;
+        }
+        self.cancel_countdown();
+        self.video = video;
+        self.mark = None;
+        cx.notify();
+    }
+
+    /// How many times as tall as it is wide what is taken is.
+    fn shape(&self) -> f32 {
+        if self.video { WIDE } else { self.aspect }
+    }
+
     fn shoot(&mut self, cx: &mut Context<Self>) {
         if self.capturing || !matches!(self.state, State::Live) {
             return;
         }
         self.tell();
+        if self.video {
+            if self.film == Film::None && self.commands.try_send(Command::Record).is_ok() {
+                self.film = Film::Asked { cut: false };
+                cx.notify();
+            }
+            return;
+        }
         if self.commands.try_send(Command::Shoot).is_ok() {
             self.capturing = true;
             self.developing += 1;
@@ -594,7 +682,7 @@ impl Camera {
 
     /// Opens camera `id`, unless a burst is being taken; true if asked.
     fn open(&mut self, id: String) -> bool {
-        if self.capturing || self.commands.try_send(Command::Open(id.clone())).is_err() {
+        if self.capturing || self.filming() || self.commands.try_send(Command::Open(id.clone())).is_err() {
             return false;
         }
         self.camera = Some(id);
@@ -633,6 +721,10 @@ impl Camera {
                 .filter(|camera| camera.id != own.id)
                 .filter_map(|camera| Some((camera.id.clone(), camera.zoom?))),
         );
+        // A video is one camera's.
+        if self.filming() {
+            cameras.retain(|(id, _)| Some(id) == self.camera.as_ref());
+        }
         cameras
     }
 
@@ -674,7 +766,10 @@ impl Camera {
     /// A tap on the preview: focuses there, on a camera that can, and offers
     /// the brightness.
     fn focus_at(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
-        if !matches!(self.state, State::Live) || self.lens && self.commands.try_send(Command::Focus(x, y)).is_err() {
+        // A video shows the middle of what the camera sees.
+        let seen = (self.aspect / self.shape()).min(1.0);
+        let across = 0.5 + (x - 0.5) * seen;
+        if !matches!(self.state, State::Live) || self.lens && self.commands.try_send(Command::Focus(across, y)).is_err() {
             return;
         }
         if self.bias != 0.0 {
@@ -712,7 +807,7 @@ impl Camera {
 
     /// A finger on the preview: one changes the brightness while that is
     /// offered, two zoom. With the settings open, one drags them away.
-    fn finger(&mut self, event: &TouchEvent, preview: Rect, height: f32, cx: &mut Context<Self>) {
+    fn finger(&mut self, event: &TouchEvent, preview: Rect, covered: f32, height: f32, cx: &mut Context<Self>) {
         let at = (f32::from(event.position.x), f32::from(event.position.y));
         match event.phase {
             TouchPhase::Started => {
@@ -723,10 +818,10 @@ impl Camera {
                     }
                     return;
                 }
-                if !preview.has(at) || self.fingers.len() == 2 || self.doing == Doing::Slide {
+                if !preview.has(at) || at.1 >= preview.bottom() - covered || self.fingers.len() == 2 || self.doing == Doing::Slide {
                     return;
                 }
-                if self.adjusting && self.fingers.is_empty() && slider(preview).has(at) {
+                if self.adjusting && self.fingers.is_empty() && slider(preview, covered).has(at) {
                     self.doing = Doing::Slide;
                     self.fingers.push(Finger { id: event.id, from: at, at });
                     return;
@@ -746,7 +841,7 @@ impl Camera {
                         let zoom = zoom * apart(a, b) / from;
                         self.zoom_to(zoom, true, cx);
                     }
-                    ([_], Doing::Slide) => self.slide(slider(preview), at.0, cx),
+                    ([_], Doing::Slide) => self.slide(slider(preview, covered), at.0, cx),
                     ([only], Doing::Dismiss) => {
                         if at.1 - only.from.1 > f32::from(dp(PANEL_AWAY)) {
                             self.show_panel(false, cx);
@@ -798,6 +893,8 @@ impl Camera {
             self.cancel_countdown();
         } else if self.adjusting {
             self.adjusting = false;
+        } else if self.filming() {
+            self.cut();
         } else if self.capturing || self.developing > 0 {
             window.minimize_window();
         } else {
@@ -883,6 +980,8 @@ impl Camera {
             .flex()
             .items_center()
             .justify_center()
+            // It may be on the picture, which a tap focuses.
+            .occlude()
             .cursor_pointer()
             .active(|button| button.opacity(0.7))
     }
@@ -901,6 +1000,8 @@ impl Camera {
         };
         if self.has_flash() {
             let (glyph, on, then) = match self.flash_mode {
+                // A video has the light on or off.
+                Flash::Off | Flash::Auto if self.video => (Icon::FlashOff, false, Flash::On),
                 Flash::Off => (Icon::FlashOff, false, Flash::Auto),
                 Flash::Auto => (Icon::FlashAuto, true, Flash::On),
                 Flash::On => (Icon::FlashOn, true, Flash::Off),
@@ -913,7 +1014,7 @@ impl Camera {
                     .into_any_element(),
             );
         }
-        if self.timer > 0 {
+        if self.timer > 0 && !self.filming() {
             row.push(
                 self.button("timer", next())
                     .child(self.glyph(Icon::Timer, ICON, solid(look.accent), now))
@@ -927,7 +1028,7 @@ impl Camera {
         row
     }
 
-    fn preview(&self, bounds: Rect, window_height: f32, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
+    fn preview(&self, bounds: Rect, covered: f32, window_height: f32, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let Rect { x: left, y: top, w: width, h: height } = bounds;
         let look = &self.look;
         let layer = || div().absolute().inset_0();
@@ -944,7 +1045,7 @@ impl Camera {
                 if this.panel {
                     return this.show_panel(false, cx);
                 }
-                let slider = slider(bounds);
+                let slider = slider(bounds, covered);
                 if this.adjusting && slider.has((f32::from(at.x), f32::from(at.y))) {
                     return this.slide(slider, f32::from(at.x), cx);
                 }
@@ -1017,14 +1118,31 @@ impl Camera {
             move |_, _, window, _| {
                 window.on_mouse_event(move |event: &TouchEvent, phase, _, cx| {
                     if phase == DispatchPhase::Bubble {
-                        let _ = this.update(cx, |this, cx| this.finger(event, bounds, window_height, cx));
+                        let _ = this.update(cx, |this, cx| this.finger(event, bounds, covered, window_height, cx));
                     }
                 });
             },
         );
+        if let Film::Since(since) = self.film {
+            let one = f32::from(dp(1.));
+            let (w, h) = place::seen(self.held, TIME.0 * one, TIME.1 * one);
+            let rect = Rect::new((width - w) / 2.0, TIME_AWAY * one, w, h);
+            let style = Type { size: sp(15.), weight: FontWeight::MEDIUM, color: solid(0xffffff), start: false };
+            area = area.child(
+                div()
+                    .absolute()
+                    .left(px(rect.x))
+                    .top(px(rect.y))
+                    .w(px(w))
+                    .h(px(h))
+                    .rounded_full()
+                    .bg(solid(RECORD))
+                    .child(self.text(length(now - since), Rect::new(0., 0., w, h), style, self.angle(now))),
+            );
+        }
         area.child(fingers.absolute().size_0())
-            .when(self.adjusting, |area| area.child(self.slider(bounds, now)))
-            .child(self.lens_buttons(now, cx))
+            .when(self.adjusting, |area| area.child(self.slider(bounds, covered, now)))
+            .child(self.lens_buttons(covered, now, cx))
     }
 
     /// The brightness beside the mark, on whichever side has room, as it is
@@ -1070,9 +1188,9 @@ impl Camera {
     }
 
     /// The brightness's slider, over the zooms.
-    fn slider(&self, preview: Rect, now: Instant) -> impl IntoElement {
+    fn slider(&self, preview: Rect, covered: f32, now: Instant) -> impl IntoElement {
         let look = &self.look;
-        let rect = slider(preview);
+        let rect = slider(preview, covered);
         let start = f32::from(dp(ADJUST_START));
         let track = rect.w - start - f32::from(dp(ADJUST_END));
         let at = start + track * (0.5 + self.bias / (2.0 * BIAS));
@@ -1118,7 +1236,7 @@ impl Camera {
 
     /// The lenses on the preview, on glass over the picture: .6, 1 and 2
     /// with an ultrawide.
-    fn lens_buttons(&self, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
+    fn lens_buttons(&self, covered: f32, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &self.look;
         let angle = self.angle(now);
         let zooms = self.buttons();
@@ -1153,7 +1271,7 @@ impl Camera {
             .absolute()
             .left_0()
             .right_0()
-            .bottom(dp(ZOOM_AWAY))
+            .bottom(px(f32::from(dp(ZOOM_AWAY)) + covered))
             .flex()
             .justify_center()
             .child(
@@ -1193,8 +1311,14 @@ impl Camera {
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.open_last(cx)))
         });
+        let filming = self.filming();
         let disc = if self.countdown.is_some() {
             div().size(dp(STOP)).rounded(dp(6.)).bg(solid(RING))
+        } else if filming {
+            div().size(dp(RECORD_STOP)).rounded(dp(8.)).bg(solid(RECORD))
+        } else if self.video {
+            let ready = ready && self.film == Film::None;
+            div().size(dp(RECORD_SIZE)).rounded_full().bg(color(RECORD, if ready { 1.0 } else { 0.4 }))
         } else {
             let release = if self.capturing { RELEASE_BUSY } else { RELEASE };
             div()
@@ -1209,7 +1333,7 @@ impl Camera {
             .group("shutter")
             .rounded_full()
             .bg(solid(if counting { foreground } else { RING }))
-            .child(div().id("release").child(disc).when(ready && !counting, |disc| {
+            .child(div().id("release").child(disc).when(ready && !counting && !self.video, |disc| {
                 disc.group_active("shutter", |disc| disc.size(dp(RELEASE_PRESSED)))
             }))
             .on_click(cx.listener(|this, _, _, cx| this.release(cx)));
@@ -1221,8 +1345,12 @@ impl Camera {
             .bg(solid(RING))
             .child(icon(Icon::Flip, dp(ICON), solid(foreground)).with_transformation(Transformation::rotate(radians(angle))))
             .on_click(cx.listener(|this, _, _, cx| this.switch(cx)));
-        let mut controls: Vec<_> = last.map(IntoElement::into_any_element).into_iter().collect();
-        controls.extend([shutter.into_any_element(), flip.into_any_element()]);
+        let mut controls = vec![shutter.into_any_element()];
+        // While a video is recorded there is nothing but to end it.
+        if !filming {
+            controls.extend(last.map(IntoElement::into_any_element));
+            controls.push(flip.into_any_element());
+        }
         controls
     }
 
@@ -1264,24 +1392,22 @@ impl Camera {
             .child(
                 div()
                     .absolute()
-                    .left(dp(2.))
+                    .left(px(if self.video { pill.w - inner - f32::from(dp(2.)) } else { f32::from(dp(2.)) }))
                     .top(dp(2.))
                     .size(px(inner))
                     .rounded_full()
-                    .bg(solid(look.accent))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(self.glyph(Icon::Camera, 22., solid(look.on_accent), now)),
+                    .bg(solid(look.accent)),
             )
-            .child(
-                self.button("video", Rect::new(pill.w / 2.0, 0.0, half, size))
-                    .child(self.glyph(Icon::Video, 22., color(look.palette.foreground, 0.38), now))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.note(tr("Camera can't record videos yet"));
-                        cx.notify();
-                    })),
-            );
+            .children([("photo", Icon::Camera, false), ("video", Icon::Video, true)].map(|(id, glyph, video)| {
+                let tint = if video == self.video { look.on_accent } else { look.palette.foreground };
+                let left = if video { pill.w / 2.0 } else { pill.w / 2.0 - half };
+                self.button(id, Rect::new(left, 0.0, half, size))
+                    .child(self.glyph(glyph, 22., solid(tint), now))
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose_mode(video, cx)))
+            }));
+        if self.filming() {
+            return vec![brightness.into_any_element()];
+        }
         vec![settings.into_any_element(), modes.into_any_element(), brightness.into_any_element()]
     }
 
@@ -1322,7 +1448,7 @@ impl Camera {
                     .bg(solid(look.palette.outline)),
             )
             .child(self.text(
-                tr("Photo settings"),
+                if self.video { tr("Video settings") } else { tr("Photo settings") },
                 at(Rect::new(inset, PANEL_TITLE * one, wide - 2.0 * inset, 28. * one)),
                 style(20., FontWeight::MEDIUM, look.palette.foreground),
                 angle,
@@ -1333,7 +1459,11 @@ impl Camera {
         let mut rows: Vec<(&'static str, String, Vec<(Face, bool, Choose)>)> = Vec::new();
         if self.has_flash() {
             let modes = [(Flash::Off, Icon::FlashOff), (Flash::Auto, Icon::FlashAuto), (Flash::On, Icon::FlashOn)];
-            let value = match self.flash_mode {
+            let flash_mode = match self.flash_mode {
+                Flash::Auto if self.video => Flash::Off,
+                mode => mode,
+            };
+            let value = match flash_mode {
                 Flash::Off => tr("Off"),
                 Flash::Auto => tr("Auto"),
                 Flash::On => tr("On"),
@@ -1341,7 +1471,11 @@ impl Camera {
             rows.push((
                 "Flash",
                 value.to_string(),
-                modes.map(|(mode, glyph)| (Face::Icon(glyph), mode == self.flash_mode, flash(mode))).into(),
+                modes
+                    .into_iter()
+                    .filter(|(mode, _)| !self.video || *mode != Flash::Auto)
+                    .map(|(mode, glyph)| (Face::Icon(glyph), mode == flash_mode, flash(mode)))
+                    .collect(),
             ));
         }
         let seconds = |timer: u32| larks_look::words::fill("{seconds} s", &[("seconds", &timer.to_string())]);
@@ -1428,11 +1562,11 @@ impl Camera {
     fn camera_screen(&self, window: &Window, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
         let height = f32::from(size.height);
-        let place = place::place(f32::from(size.width), height, self.aspect, f32::from(dp(1.)), GESTURE_INSET);
+        let place = place::place(f32::from(size.width), height, self.shape(), f32::from(dp(1.)), GESTURE_INSET);
         div()
             .size_full()
             .relative()
-            .child(self.preview(place.preview, height, now, cx))
+            .child(self.preview(place.preview, place.covered, height, now, cx))
             .children(self.top_row(&place, now, cx))
             .children(self.controls(&place, now, cx))
             .children(self.bottom_row(&place, now, cx))
@@ -1464,11 +1598,18 @@ fn panel_height() -> f32 {
 
 /// Where the brightness's slider is on the picture at `preview`: over the
 /// zooms.
-fn slider(preview: Rect) -> Rect {
+fn slider(preview: Rect, covered: f32) -> Rect {
     let width = f32::from(dp(ADJUST)).min(preview.w - f32::from(dp(24.)));
     let height = f32::from(dp(BAR));
-    let bottom = preview.bottom() - f32::from(dp(ZOOM_AWAY + ZOOM + 2. + 10.));
+    let bottom = preview.bottom() - covered - f32::from(dp(ZOOM_AWAY + ZOOM + 2. + 10.));
     Rect::new(preview.x + (preview.w - width) / 2.0, bottom - height, width, height)
+}
+
+/// How long a video is, as its chip shows it.
+fn length(time: Duration) -> String {
+    let seconds = time.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes:02}:{seconds:02}") }
 }
 
 fn apart(a: &Finger, b: &Finger) -> f32 {
@@ -1488,6 +1629,7 @@ impl Render for Camera {
             window.request_animation_frame();
         }
         self.turn_thumbnail(window);
+        window.keep_screen_on(self.filming());
         let screen = self.camera_screen(window, now, cx).into_any_element();
         div()
             .size_full()
@@ -1502,5 +1644,16 @@ impl Render for Camera {
             .line_height(relative(1.3))
             .child(screen)
             .children(self.toast.as_ref().and_then(|toast| toast.over(&self.look, now, 0.)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_video_says_how_long_it_is() {
+        let length = |seconds| length(Duration::from_secs(seconds));
+        assert_eq!((length(0), length(75), length(3605)), ("00:00".into(), "01:15".into(), "1:00:05".into()));
     }
 }

@@ -33,6 +33,12 @@ impl Rect {
 /// The room over the picture, dp: at most, and at least.
 const ABOVE: f32 = 60.0;
 const ABOVE_LEAST: f32 = 48.0;
+/// The room under a picture the shutter is on: the row, and as much over it as
+/// under.
+const BELOW_ON: f32 = 2.0 * ROW_GAP + ROW;
+/// The shutter, and from it to the picture's end when it is on it.
+const SHUTTER: f32 = 90.0;
+const SHUTTER_GAP: f32 = 12.0;
 /// The room under it at least: the shutter, the row and what is between.
 const BELOW: f32 = 196.0;
 /// The row at the bottom, and its distance from the gesture zone.
@@ -50,6 +56,8 @@ pub struct Place {
     pub top_row: f32,
     pub shutter: f32,
     pub bottom_row: f32,
+    /// How much of the picture, from its end up, the shutter's row is on.
+    pub covered: f32,
 }
 
 /// The places in a window `width` x `height` whose picture is `aspect` times
@@ -63,6 +71,22 @@ pub fn place(width: f32, height: f32, aspect: f32, dp: f32, gesture: f32) -> Pla
     let preview = Rect::new((width - wide) / 2.0, above, wide, tall);
     let bottom_row = height - gesture - (ROW_GAP + ROW / 2.0) * dp;
     let spread = width.min(SPREAD * dp);
+    let full = width * aspect;
+    if full > room && full <= height - gesture - BELOW_ON * dp {
+        // As wide as the phone it leaves too little room under it: what is
+        // over it and the shutter go on it.
+        let preview = Rect::new(0.0, 0.0, width, full);
+        let covered = (SHUTTER + SHUTTER_GAP) * dp;
+        return Place {
+            preview,
+            left: (width - spread) / 2.0,
+            width: spread,
+            top_row: ABOVE_LEAST / 2.0 * dp,
+            shutter: preview.bottom() - covered + SHUTTER / 2.0 * dp,
+            bottom_row: (preview.bottom() + height - gesture) / 2.0,
+            covered,
+        };
+    }
     Place {
         preview,
         left: (width - spread) / 2.0,
@@ -70,6 +94,7 @@ pub fn place(width: f32, height: f32, aspect: f32, dp: f32, gesture: f32) -> Pla
         top_row: above / 2.0,
         shutter: (preview.bottom() + bottom_row - ROW / 2.0 * dp) / 2.0,
         bottom_row,
+        covered: 0.0,
     }
 }
 
@@ -149,11 +174,28 @@ mod tests {
     }
 
     #[test]
+    fn a_video_is_as_wide_as_the_phone_too() {
+        let height = 1344.0 - 48.0;
+        let place = place(608.0, height, 16.0 / 9.0, DP, GESTURE);
+        assert_eq!((place.preview.x, place.preview.w), (0.0, 608.0));
+        assert!(place.shutter + 45.0 * DP < place.preview.bottom());
+        assert!(place.bottom_row - 25.0 * DP > place.preview.bottom());
+        assert!(place.bottom_row + 25.0 * DP <= height - GESTURE);
+    }
+
+    #[test]
     fn everything_keeps_apart_in_any_window() {
         for (width, height) in [(1344.0, 560.0), (1600.0, 900.0), (400.0, 700.0), (540.0, 1100.0)] {
             for aspect in [4.0 / 3.0, 16.0 / 9.0] {
                 let place = place(width, height, aspect, DP, GESTURE);
-                apart(&place, height);
+                if place.covered == 0.0 {
+                    apart(&place, height);
+                } else {
+                    assert_eq!(place.preview.w, width);
+                    assert!(place.shutter + 45.0 * DP < place.preview.bottom());
+                    assert!(place.bottom_row - 25.0 * DP > place.preview.bottom());
+                    assert!(place.bottom_row + 25.0 * DP <= height - GESTURE);
+                }
                 assert!((place.preview.h / place.preview.w - aspect).abs() < 0.01);
                 assert!(place.preview.x >= 0.0);
             }

@@ -14,6 +14,8 @@ use braun::proto::{Flash, Reply, Request};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 
+use crate::film::Film;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Facing {
     Back,
@@ -66,6 +68,9 @@ pub enum Command {
     /// no one can see it.
     Hide(bool),
     Shoot,
+    /// Record a video, until `Cut` or until the camera closes.
+    Record,
+    Cut,
     /// Focus on this point of the preview, 0 to 1 across and down.
     Focus(f32, f32),
     /// Crop the middle `1 / zoom` of the frame, in the preview and the
@@ -89,6 +94,12 @@ pub enum Event {
     /// The burst is in; the photo is being developed.
     Captured,
     Saved(PathBuf),
+    /// The video is being recorded.
+    Recording,
+    /// It has ended; its file is being finished.
+    Ended,
+    /// The video is in its file, or it failed.
+    Filmed(Result<PathBuf, String>),
     /// A photo failed; the camera goes on.
     PhotoFailed(String),
     /// The camera failed, or braun did.
@@ -158,6 +169,8 @@ struct Engine {
     stalled: bool,
     shots: HashMap<u32, Shot>,
     next_shot: u32,
+    /// The video being recorded, by its number among the shots.
+    film: Option<(u32, Film)>,
 }
 
 /// Runs the camera until the window goes away.
@@ -176,6 +189,7 @@ pub fn run(inbox: Inbox, events: async_channel::Sender<Event>) {
         stalled: false,
         shots: HashMap::new(),
         next_shot: 1,
+        film: None,
     };
     loop {
         engine.catch_up();
@@ -296,6 +310,16 @@ impl Engine {
             Command::Focus(x, y) => {
                 self.send(&Request::Focus(x, y), &[]);
             }
+            Command::Record => {
+                if self.film.is_none()
+                    && let Err(error) = self.record()
+                {
+                    let _ = self.events.send_blocking(Event::Filmed(Err(format!("recording the video: {error}"))));
+                }
+            }
+            Command::Cut => {
+                self.send(&Request::Cut, &[]);
+            }
             Command::Shoot => {
                 if let Err(error) = self.shoot() {
                     let _ = self.events.send_blocking(Event::PhotoFailed(format!("saving the photo: {error}")));
@@ -310,7 +334,7 @@ impl Engine {
     /// exposed and rendered, beside the name of the photo: `<name>.raw`
     /// (packed RAW10 as the sensor sends it) and `<name>.txt`.
     fn shoot(&mut self) -> std::io::Result<()> {
-        let path = photo_path().ok_or_else(|| std::io::Error::other("no home folder"))?;
+        let path = new_path("IMG", "jpg").ok_or_else(|| std::io::Error::other("no home folder"))?;
         let folder = path.parent().expect("a photo's folder").to_path_buf();
         std::fs::create_dir_all(&folder)?;
         let partial = path.with_extension("jpg.partial");
@@ -338,6 +362,38 @@ impl Engine {
             },
         );
         Ok(())
+    }
+
+    /// Starts a video's file and has braun record into it.
+    fn record(&mut self) -> std::io::Result<()> {
+        let path = new_path("VID", "mp4").ok_or_else(|| std::io::Error::other("no home folder"))?;
+        std::fs::create_dir_all(path.parent().expect("a video's folder"))?;
+        let (film, picture) = Film::start(path)?;
+        let id = self.next_shot;
+        self.next_shot += 1;
+        self.film = Some((id, film));
+        // braun gone, `lost` has ended the film.
+        self.send(&Request::Record(id), &[picture.as_fd()]);
+        Ok(())
+    }
+
+    /// The picture has ended, for `error` or because it was to: ffmpeg
+    /// finishes the file, on a thread of its own.
+    fn end_film(&mut self, error: Option<String>) {
+        let Some((_, film)) = self.film.take() else {
+            return;
+        };
+        let _ = self.events.send_blocking(Event::Ended);
+        let events = self.events.clone();
+        std::thread::spawn(move || {
+            // What was recorded until it failed is kept.
+            let filmed = film.finish().map_err(|nothing| error.unwrap_or_else(|| nothing.to_string()));
+            let _ = events.send_blocking(Event::Filmed(filmed));
+        });
+    }
+
+    fn is_film(&self, shot: u32) -> bool {
+        self.film.as_ref().is_some_and(|(id, _)| *id == shot)
     }
 
     fn replies(&mut self) {
@@ -368,6 +424,11 @@ impl Engine {
                     // time for is dropped.
                     let _ = self.events.try_send(Event::Preview(Arc::new(RenderImage::new([Frame::new(image)]))));
                 }
+                Reply::Captured(shot) if self.is_film(shot) => {
+                    let _ = self.events.send_blocking(Event::Recording);
+                }
+                Reply::Saved(shot) if self.is_film(shot) => self.end_film(None),
+                Reply::Failed(shot, error) if self.is_film(shot) => self.end_film(Some(error)),
                 Reply::Captured(shot) => {
                     if let Some(shot) = self.shots.get_mut(&shot) {
                         shot.captured = true;
@@ -415,6 +476,7 @@ impl Engine {
         self.session = None;
         self.open = None;
         self.fail_shots(|_| true, &error);
+        self.end_film(Some(error.clone()));
         self.failed(error);
     }
 
@@ -424,15 +486,15 @@ impl Engine {
     }
 }
 
-/// `~/Pictures/Camera/IMG_<date>_<time>.jpg`, in local time.
-fn photo_path() -> Option<PathBuf> {
+/// `~/Pictures/Camera/<kind>_<date>_<time>.<extension>`, in local time.
+fn new_path(kind: &str, extension: &str) -> Option<PathBuf> {
     let folder = crate::library::folder()?;
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     // SAFETY: localtime_r fills `tm` from `now`.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe { libc::localtime_r(&now, &mut tm) };
     let name = format!(
-        "IMG_{:04}{:02}{:02}_{:02}{:02}{:02}",
+        "{kind}_{:04}{:02}{:02}_{:02}{:02}{:02}",
         tm.tm_year + 1900,
         tm.tm_mon + 1,
         tm.tm_mday,
@@ -440,10 +502,10 @@ fn photo_path() -> Option<PathBuf> {
         tm.tm_min,
         tm.tm_sec
     );
-    let mut path = folder.join(format!("{name}.jpg"));
+    let mut path = folder.join(format!("{name}.{extension}"));
     let mut index = 1;
-    while path.exists() || path.with_extension("jpg.partial").exists() {
-        path = folder.join(format!("{name}_{index}.jpg"));
+    while path.exists() || path.with_extension(format!("{extension}.partial")).exists() {
+        path = folder.join(format!("{name}_{index}.{extension}"));
         index += 1;
     }
     Some(path)

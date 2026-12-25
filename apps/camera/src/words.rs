@@ -11,7 +11,7 @@ pub static CHINESE: &[(&str, &str)] = &[
     ("Off", "关闭"),
     ("Auto", "自动"),
     ("On", "开启"),
-    ("Camera can't record videos yet", "相机暂时无法录制视频"),
+    ("Video settings", "视频设置"),
 ];
 
 #[cfg(test)]

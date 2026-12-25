@@ -1,5 +1,6 @@
 mod camera;
 mod engine;
+mod film;
 mod library;
 mod place;
 mod tilt;

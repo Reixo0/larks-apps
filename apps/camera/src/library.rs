@@ -1,4 +1,4 @@
-//! The last photo in ~/Pictures/Camera and its square thumbnail, cached in ~/.cache/larks-camera/thumbnails and made on a
+//! The last photo or video in ~/Pictures/Camera and its square thumbnail, cached in ~/.cache/larks-camera/thumbnails and made on a
 //! thread of its own so the window never waits for a JPEG.
 
 use std::path::{Path, PathBuf};
@@ -15,21 +15,46 @@ pub fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("HOME")?).join("Pictures/Camera"))
 }
 
-/// The last photo taken: their names are their date and time.
+/// The last photo or video taken: their names are their date and time, after
+/// what they are.
 pub fn newest() -> Option<PathBuf> {
     std::fs::read_dir(folder()?)
         .ok()?
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "jpg"))
-        .max()
+        .filter(|path| is_video(path) || path.extension().is_some_and(|extension| extension == "jpg"))
+        .max_by(|a, b| taken(a).cmp(&taken(b)))
+}
+
+fn is_video(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "mp4")
+}
+
+/// What the names of photos and videos sort by.
+fn taken(path: &Path) -> String {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    name.split_once('_').map_or(&*name, |(_, date)| date).to_string()
+}
+
+/// A photo's picture, or a video's first.
+fn picture(path: &Path) -> Option<RgbImage> {
+    if !is_video(path) {
+        return Some(image::open(path).ok()?.into_rgb8());
+    }
+    let output = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-nostdin", "-i"])
+        .arg(path)
+        .args(["-frames:v", "1", "-vf", "scale=720:-2", "-c:v", "mjpeg", "-f", "image2pipe", "-"])
+        .output()
+        .ok()?;
+    Some(image::load_from_memory(&output.stdout).ok()?.into_rgb8())
 }
 
 fn thumbnail_path(photo: &Path) -> Option<PathBuf> {
     let cache = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?;
-    Some(cache.join("larks-camera/thumbnails").join(photo.file_name()?))
+    Some(cache.join("larks-camera/thumbnails").join(format!("{}.jpg", photo.file_name()?.to_string_lossy())))
 }
 
 /// `path` as a file address, for whichever app opens it.
@@ -70,7 +95,7 @@ fn thumbnail(photo: &Path) -> Option<Arc<RenderImage>> {
     {
         return Some(render(&image.into_rgb8()));
     }
-    let rgb = image::open(photo).ok()?.into_rgb8();
+    let rgb = picture(photo)?;
     let (width, height) = rgb.dimensions();
     let side = width.min(height);
     let square = image::imageops::crop_imm(&rgb, (width - side) / 2, (height - side) / 2, side, side).to_image();
@@ -116,6 +141,13 @@ fn render(rgb: &RgbImage) -> Arc<RenderImage> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_later_video_is_newer_than_a_photo() {
+        let taken = |name: &str| super::taken(std::path::Path::new(name));
+        assert!(taken("a/VID_20261225_010203.mp4") > taken("a/IMG_20261225_010202.jpg"));
+        assert!(taken("a/IMG_20261225_010204.jpg") > taken("a/VID_20261225_010203.mp4"));
+    }
+
     #[test]
     fn addresses() {
         let address = |path: &str| super::address(std::path::Path::new(path));
