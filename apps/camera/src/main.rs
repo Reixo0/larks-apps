@@ -1,6 +1,8 @@
 mod camera;
 mod engine;
 mod library;
+mod place;
+mod tilt;
 mod words;
 mod zoom;
 

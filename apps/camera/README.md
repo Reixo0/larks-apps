@@ -7,24 +7,29 @@ preview and develops the photos. The app opens the camera picked (the
 main back camera first), shows braun's previews, and names and keeps the
 photos.
 
-It keeps to Larks's mobile materials
-(larks/docs/MOBILE_APP_MATERIALS.md) as an opaque window: a camera is judged
-on its picture, so it is always dark, on black, whatever the appearance, with
-raised islands for its controls and glass only over its own picture. The
-preview is centred in the camera's upright aspect. Above it, a pill holds the
-flash (off, automatic, on), on a camera that has one, the timer (off, 3 s,
-10 s; the shutter shows a stop while it counts) and the rule-of-thirds grid. On the preview, the lenses facing that way, by the
-main camera's zoom each shows: the way's own camera at 1x and 2x, where 2x
-crops the middle of the frame in the preview, its metering and the photo,
-and each other camera the device places against the main one in braun's
-calibration, such as an ultrawide at .6. Under it: the last photo, with a
+It is laid out as the Pixel's camera (`src/place.rs`), always dark, on black,
+whatever the appearance: a camera is judged on its picture. The picture is as
+wide as the phone. Over it are the flash (off, automatic, on), on a camera
+that has one, and the timer while it is on. On it are the lenses facing that
+way, by the main camera's zoom each shows: the way's own camera at 1x and 2x,
+where 2x crops the middle of the frame in the preview, its metering and the
+photo, and each other camera the device places against the main one in braun's
+calibration, such as an ultrawide at .6. Under it are the last photo, with a
 turning arc while photos develop, the shutter and the camera switch, which
-opens the other way's own camera.
+opens the other way's own camera, and at the bottom the settings (flash,
+timer, rule-of-thirds grid), photo or video, and the brightness. Videos cannot
+be recorded yet.
+
+The screen stays upright however the phone is held. steinerd says how
+(`src/tilt.rs`), and the icons, numbers, settings and last photo turn to be
+read, as on a Pixel. braun hears it too, so that photos come out upright.
+
 A tap on the preview focuses there, on a camera that can focus.
 
 Beside where it was tapped, a line with a sun on it offers the brightness:
 a finger moved up or down anywhere on the preview changes it by up to two
-stops, until the next tap or camera. Two fingers zoom (`src/zoom.rs`), up to
+stops, until the next tap or camera; the button at the bottom has a slider
+for it. Two fingers zoom (`src/zoom.rs`), up to
 8x, and change between the back cameras on the way.
 
 The last photo opens in the app for photos, Gallery, which also deletes and

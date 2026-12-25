@@ -1,23 +1,23 @@
-//! The Camera window. A camera is judged on its picture, so it keeps to
-//! Larks's mobile materials (larks/docs/MOBILE_APP_MATERIALS.md) as an
-//! opaque window: always the dark palette on black, raised islands for the
-//! controls, glass only over its own picture. The preview is centred, the
-//! top pill holds the timer and the grid, the lenses sit on the preview, and
-//! the last photo, the shutter and the camera switch are centred under it.
-//! The last photo opens in the app for photos, Gallery.
+//! The Camera window, laid out as the Pixel's camera (`place`): the picture
+//! as wide as the phone, the flash and the timer over it, the zooms on it,
+//! and under it the last photo, the shutter and the switch, then the
+//! settings, photo or video, and the brightness. A camera is judged on its
+//! picture, so it is always dark, on black. The screen stays upright however
+//! the phone is held (`tilt`), and what is on it turns instead. The last
+//! photo opens in the app for photos, Gallery.
 
-use larks_look::words::{fill, tr};
+use larks_look::words::tr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use larks_look::mobile::GESTURE_INSET;
-use larks_look::{Appearance, INSET, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
-use larks_look_gpui::{weight, sp, Icon, Toast, chip, color, dp, icon, island, solid};
+use larks_look::{Appearance, Look, SettingsWatch, Tween, decelerate, floating, motion, palette};
+use larks_look_gpui::{weight, sp, Icon, Toast, color, dp, icon, island, solid};
 use gpui::{
     App, AsyncApp, AsyncWindowContext, ClickEvent, Context, DispatchPhase, FocusHandle, Focusable, Font, FontWeight,
-    ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, TouchEvent, TouchId, TouchPhase, Transformation,
-    WeakEntity, Window, actions, canvas, div, img, prelude::*, px, radians, relative,
+    Hsla, ObjectFit, RenderImage, SharedString, Stateful, Subscription, Task, TextAlign, TextRun, TouchEvent, TouchId,
+    TouchPhase, Transformation, WeakEntity, Window, actions, canvas, div, img, point, prelude::*, px, radians, relative,
 };
 
 use braun::client::Info;
@@ -25,33 +25,53 @@ use braun::proto::Flash;
 
 use crate::engine::{Command, Commands, Event, Facing};
 use crate::library;
+use crate::place::{self, Place, Rect};
+use crate::tilt;
 use crate::zoom;
 
 actions!(camera, [Back]);
 
-/// The top pill, which holds the timer and the grid, dp.
+/// What can be touched over the picture, dp.
 const BAR: f32 = 44.0;
-/// The shutter: a ring, a gap and the release disc, dp.
-const SHUTTER: f32 = 80.0;
-const RING: f32 = 4.0;
-const RELEASE: f32 = 64.0;
-const RELEASE_PRESSED: f32 = 56.0;
-const RELEASE_BUSY: f32 = 44.0;
+/// The shutter: a dark ring around the release disc, dp.
+const SHUTTER: f32 = 90.0;
+const RING: u32 = 0x3C3C3C;
+const RELEASE: f32 = 78.0;
+const RELEASE_PRESSED: f32 = 70.0;
+const RELEASE_BUSY: f32 = 60.0;
 /// The stop square the shutter shows during the timer, dp.
 const STOP: f32 = 26.0;
-/// The last photo and the camera switch, dp.
-const SIDE: f32 = 52.0;
-const SIDE_RADIUS: f32 = 12.0;
+/// The last photo and the camera switch, dp, and how far their middles are
+/// from the shutter's.
+const SIDE: f32 = 59.0;
+const SIDE_RADIUS: f32 = 14.0;
+const SIDE_AWAY: f32 = 129.0;
 const ICON: f32 = 24.0;
-/// Room under the preview for a chip above the shutter, dp.
-const CHIP_ROOM: f32 = 30.0;
+/// The room beside the row at the bottom, dp.
+const MARGIN: f32 = 18.0;
+/// The settings: their height, the rows in them and their choices, dp.
+const PANEL: f32 = 380.0;
+const PANEL_INSET: f32 = 20.0;
+const PANEL_TITLE: f32 = 28.0;
+const PANEL_ROWS: f32 = 92.0;
+const PANEL_ROW: f32 = 84.0;
+const CHOICE: f32 = 46.0;
+const CHOICE_PITCH: f32 = 54.0;
+/// A finger drags them away this far, dp.
+const PANEL_AWAY: f32 = 28.0;
+/// The brightness over the zooms, dp, and how near its middle it snaps to.
+const ADJUST: f32 = 300.0;
+const ADJUST_START: f32 = 44.0;
+const ADJUST_END: f32 = 24.0;
+const ADJUST_SNAP: f32 = 0.12;
 /// The lens buttons on the preview, dp, and their glass.
-const ZOOM: f32 = 38.0;
+const ZOOM: f32 = 46.0;
+const ZOOM_AWAY: f32 = 11.0;
 const ZOOM_TINT: f32 = 0.35;
 /// The crops each way's own camera offers.
 const ZOOMS: [f32; 2] = [1.0, 2.0];
 /// The timer's choices, seconds; 0 is off.
-const TIMERS: [u32; 3] = [0, 3, 10];
+const TIMERS: [u32; 4] = [0, 3, 5, 10];
 /// The last photo grows from this part of its size when a photo is saved.
 const ARRIVAL_FROM: f32 = 0.5;
 /// The focus mark, dp: it lands this much larger and settles.
@@ -108,6 +128,10 @@ enum Doing {
     Bias(f32),
     /// The zoom: how far apart they were and what it was.
     Pinch(f32, f32),
+    /// The brightness, on its slider.
+    Slide,
+    /// The settings away.
+    Dismiss,
 }
 
 pub struct Camera {
@@ -156,6 +180,16 @@ pub struct Camera {
     developing: usize,
     flash: Option<Tween>,
     mark: Option<Mark>,
+    /// The settings are open, and their way there or back.
+    panel: bool,
+    panel_moves: Option<Tween>,
+    /// The brightness has its slider out.
+    adjusting: bool,
+    /// How many degrees clockwise from upright the phone is held.
+    held: u32,
+    /// Where what is on the screen turned from, and on its way.
+    angle_from: f32,
+    turning: Option<Tween>,
     /// The switch's half turn when the cameras change.
     turn: Option<Tween>,
     /// The last photo growing into its place when it is saved.
@@ -167,7 +201,12 @@ pub struct Camera {
     /// The last photo, and its thumbnail once it is there.
     last: Option<PathBuf>,
     thumbnail: Option<(PathBuf, Arc<RenderImage>)>,
+    /// It turned as the phone is held, and how far.
+    turned: Option<(u32, Arc<RenderImage>)>,
+    /// Whether the window is seen, for the orientation's.
+    seen: async_channel::Sender<bool>,
 
+    _held: Task<()>,
     _events: Task<()>,
     _loaded: Task<()>,
     _settings: Task<()>,
@@ -201,6 +240,9 @@ impl Camera {
         cx: &mut Context<Self>,
     ) -> Self {
         let look = camera_look();
+        window.hold_upright(true);
+        let (seen, shown) = async_channel::unbounded();
+        let _ = seen.try_send(true);
         let mut camera = Self {
             font: gpui::font(look.font_family(&cx.text_system().all_font_names())),
             look,
@@ -231,19 +273,32 @@ impl Camera {
             developing: 0,
             flash: None,
             mark: None,
+            panel: false,
+            panel_moves: None,
+            adjusting: false,
+            held: 0,
+            angle_from: 0.0,
+            turning: None,
             turn: None,
             arrival: None,
             arriving: false,
             toast: None,
             last: None,
             thumbnail: None,
+            turned: None,
+            seen,
+            _held: cx.spawn(async move |this, cx| tilt::follow(this, shown, cx).await),
             _events: cx.spawn_in(window, async move |this, cx| Self::follow(this, events, cx).await),
             _loaded: cx.spawn_in(window, async move |this, cx| Self::follow_library(this, loaded, cx).await),
             _settings: cx.spawn(async move |this, cx| Self::follow_settings(this, cx).await),
             // Larks suspends a window no one can see; the camera closes
             // with it.
             _visibility: cx.observe_window_visibility(window, |this, visibility, window, cx| {
-                this.shown = visibility.is_visible();
+                let shown = visibility.is_visible();
+                if shown != this.shown {
+                    let _ = this.seen.try_send(shown);
+                }
+                this.shown = shown;
                 this.fingers.clear();
                 this.doing = Doing::Nothing;
                 if this.shown {
@@ -357,6 +412,7 @@ impl Camera {
             if std::mem::take(&mut self.arriving) {
                 self.arrival = Some(self.look.tween(motion::NEW_MESSAGE));
             }
+            self.forget_turned(window);
             self.thumbnail.replace((path, image)).map(|(_, old)| old)
         } else {
             Some(image)
@@ -376,12 +432,66 @@ impl Camera {
         match &self.last {
             Some(path) => drop(self.library.try_send(path.clone())),
             None => {
+                self.forget_turned(window);
                 if let Some((_, old)) = self.thumbnail.take() {
                     let _ = window.drop_image(old);
                 }
             }
         }
         cx.notify();
+    }
+
+    fn forget_turned(&mut self, window: &mut Window) {
+        if let Some((_, old)) = self.turned.take() {
+            let _ = window.drop_image(old);
+        }
+    }
+
+    /// The last photo's thumbnail, upright as the phone is held.
+    fn turn_thumbnail(&mut self, window: &mut Window) {
+        if self.turned.as_ref().is_some_and(|(turn, _)| *turn == self.held) {
+            return;
+        }
+        self.forget_turned(window);
+        let Some((_, image)) = self.thumbnail.as_ref().filter(|_| self.held != 0) else {
+            return;
+        };
+        let size = image.size(0);
+        let turned = image.as_bytes(0).and_then(|pixels| {
+            let (pixels, width, height) =
+                place::turned(pixels, size.width.0 as usize, size.height.0 as usize, self.held);
+            image::RgbaImage::from_raw(width as u32, height as u32, pixels)
+        });
+        self.turned = turned.map(|image| (self.held, Arc::new(RenderImage::new([image::Frame::new(image)]))));
+    }
+
+    /// The phone is held `turn` degrees clockwise from upright from now on.
+    pub fn held(&mut self, turn: u32, cx: &mut Context<Self>) {
+        if turn == self.held {
+            return;
+        }
+        self.angle_from = self.angle(Instant::now());
+        self.held = turn;
+        self.turning = Some(self.look.tween(motion::SLIDE));
+        self.stale = true;
+        self.tell();
+        cx.notify();
+    }
+
+    /// The angle what is on the screen has now, clockwise.
+    fn angle(&self, now: Instant) -> f32 {
+        let to = place::angle(self.angle_from, self.held);
+        let t = self.turning.map_or(1.0, |turning| decelerate(turning.progress(now)));
+        self.angle_from + (to - self.angle_from) * t
+    }
+
+    /// Opens the settings, or puts them away.
+    fn show_panel(&mut self, open: bool, cx: &mut Context<Self>) {
+        if open != self.panel {
+            self.panel = open;
+            self.panel_moves = Some(self.look.tween(motion::SLIDE));
+            cx.notify();
+        }
     }
 
     /// Opens the last photo in the app for photos.
@@ -496,12 +606,14 @@ impl Camera {
         true
     }
 
-    /// Tells the camera the crop and the brightness, if it has not heard:
+    /// Tells the camera the crop, the brightness and how the phone is held, if
+    /// it has not heard:
     /// once a frame, for a finger changes them far more often.
     fn tell(&mut self) {
         if self.stale
             && self.commands.try_send(Command::Zoom(self.crop)).is_ok()
             && self.commands.try_send(Command::Bias(self.bias)).is_ok()
+            && self.commands.try_send(Command::Turn(self.held)).is_ok()
         {
             self.stale = false;
         }
@@ -577,15 +689,46 @@ impl Camera {
         self.mark.as_ref().filter(|mark| now.saturating_duration_since(mark.at) < MARK_FOR)
     }
 
-    /// A finger on the preview, `bounds`: one changes the brightness while
-    /// that is offered, two zoom.
-    fn finger(&mut self, event: &TouchEvent, bounds: (f32, f32, f32, f32), cx: &mut Context<Self>) {
+    /// The brightness at `at` on its slider, `slider`.
+    fn slide(&mut self, slider: Rect, at: f32, cx: &mut Context<Self>) {
+        let start = f32::from(dp(ADJUST_START));
+        let part = ((at - slider.x - start) / (slider.w - start - f32::from(dp(ADJUST_END)))).clamp(0.0, 1.0);
+        let bias = (part * 2.0 - 1.0) * BIAS;
+        self.bias = if bias.abs() < ADJUST_SNAP { 0.0 } else { bias };
+        self.stale = true;
+        cx.notify();
+    }
+
+    /// How far a finger that went (`across`, `down`) on the screen went up, to
+    /// who holds the phone.
+    fn up(&self, across: f32, down: f32) -> f32 {
+        match self.held {
+            90 => -across,
+            180 => down,
+            270 => across,
+            _ => -down,
+        }
+    }
+
+    /// A finger on the preview: one changes the brightness while that is
+    /// offered, two zoom. With the settings open, one drags them away.
+    fn finger(&mut self, event: &TouchEvent, preview: Rect, height: f32, cx: &mut Context<Self>) {
         let at = (f32::from(event.position.x), f32::from(event.position.y));
         match event.phase {
             TouchPhase::Started => {
-                let (left, top, width, height) = bounds;
-                let inside = (left..left + width).contains(&at.0) && (top..top + height).contains(&at.1);
-                if !inside || self.fingers.len() == 2 {
+                if self.panel {
+                    if self.fingers.is_empty() && at.1 >= height - panel_height() {
+                        self.fingers.push(Finger { id: event.id, from: at, at });
+                        self.doing = Doing::Dismiss;
+                    }
+                    return;
+                }
+                if !preview.has(at) || self.fingers.len() == 2 || self.doing == Doing::Slide {
+                    return;
+                }
+                if self.adjusting && self.fingers.is_empty() && slider(preview).has(at) {
+                    self.doing = Doing::Slide;
+                    self.fingers.push(Finger { id: event.id, from: at, at });
                     return;
                 }
                 self.fingers.push(Finger { id: event.id, from: at, at });
@@ -603,11 +746,18 @@ impl Camera {
                         let zoom = zoom * apart(a, b) / from;
                         self.zoom_to(zoom, true, cx);
                     }
+                    ([_], Doing::Slide) => self.slide(slider(preview), at.0, cx),
+                    ([only], Doing::Dismiss) => {
+                        if at.1 - only.from.1 > f32::from(dp(PANEL_AWAY)) {
+                            self.show_panel(false, cx);
+                        }
+                    }
                     ([only], Doing::Nothing) => {
                         let (across, down) = (at.0 - only.from.0, at.1 - only.from.1);
+                        let up = self.up(across, down).abs();
                         if self.marked(Instant::now()).is_some()
-                            && down.abs() > f32::from(dp(SLOP))
-                            && down.abs() > across.abs()
+                            && up > f32::from(dp(SLOP))
+                            && up >= across.abs().max(down.abs())
                         {
                             // From here on, not from where it came down.
                             self.fingers[0].from = at;
@@ -615,7 +765,7 @@ impl Camera {
                         }
                     }
                     ([only], Doing::Bias(before)) => {
-                        let up = (only.from.1 - at.1) / f32::from(dp(BIAS_REACH)) * BIAS;
+                        let up = self.up(at.0 - only.from.0, at.1 - only.from.1) / f32::from(dp(BIAS_REACH)) * BIAS;
                         self.bias = (before + up).clamp(-BIAS, BIAS);
                         self.stale = true;
                         if let Some(mark) = &mut self.mark {
@@ -639,8 +789,20 @@ impl Camera {
         }
     }
 
-    fn back(&mut self, _: &Back, _: &mut Window, cx: &mut Context<Self>) {
-        self.cancel_countdown();
+    /// Puts away what is open, else leaves. Photos still being developed are
+    /// named by this window, so it only steps aside for them.
+    fn back(&mut self, _: &Back, window: &mut Window, cx: &mut Context<Self>) {
+        if self.panel {
+            self.show_panel(false, cx);
+        } else if self.countdown.is_some() {
+            self.cancel_countdown();
+        } else if self.adjusting {
+            self.adjusting = false;
+        } else if self.capturing || self.developing > 0 {
+            window.minimize_window();
+        } else {
+            window.remove_window();
+        }
         cx.notify();
     }
 
@@ -649,34 +811,11 @@ impl Camera {
         self.cameras.iter().any(|camera| Some(&camera.id) == self.camera.as_ref() && camera.flash)
     }
 
-    fn turn_flash(&mut self, cx: &mut Context<Self>) {
-        let next = match self.flash_mode {
-            Flash::Off => Flash::Auto,
-            Flash::Auto => Flash::On,
-            Flash::On => Flash::Off,
-        };
+    fn turn_flash(&mut self, next: Flash, cx: &mut Context<Self>) {
         if self.commands.try_send(Command::Flash(next)).is_ok() {
             self.flash_mode = next;
             cx.notify();
         }
-    }
-
-    /// The preview's place: centred in the window, as wide as the window
-    /// allows, in the camera's upright aspect, leaving room for the top
-    /// pill above and the controls below.
-    fn preview_bounds(&self, width: f32, height: f32) -> (f32, f32, f32, f32) {
-        let aspect = self.aspect;
-        let above = 2.0 * INSET + f32::from(dp(BAR));
-        let below = GESTURE_INSET + f32::from(dp(SHUTTER + 2.0 * CHIP_ROOM));
-        let room = (height - above - below).max(0.0);
-        let mut preview_width = width - 2.0 * INSET;
-        let mut preview_height = preview_width * aspect;
-        if preview_height > room {
-            preview_height = room;
-            preview_width = preview_height / aspect;
-        }
-        let top = ((height - preview_height) / 2.0).clamp(above, (height - below - preview_height).max(above));
-        ((width - preview_width) / 2.0, top, preview_width, preview_height)
     }
 
     fn animating(&self, now: Instant) -> bool {
@@ -685,102 +824,113 @@ impl Camera {
             || running(&self.flash)
             || running(&self.turn)
             || running(&self.arrival)
+            || running(&self.turning)
+            || running(&self.panel_moves)
             || self.developing > 0
             || self.marked(now).is_some()
     }
 
-    /// A raised round control: its pressed fill is the control colour.
-    fn round(&self, id: &'static str, diameter: f32) -> Stateful<gpui::Div> {
-        let pressed = solid(self.look.palette.control);
-        island(&self.look)
+    /// `glyph`, turned as the phone is held.
+    fn glyph(&self, glyph: Icon, size: f32, tint: Hsla, now: Instant) -> impl IntoElement {
+        icon(glyph, dp(size), tint).with_transformation(Transformation::rotate(radians(self.angle(now).to_radians())))
+    }
+
+    /// `text` on one line in the middle of `rect`, or from its start as it is
+    /// read with `start`, turned `angle` degrees clockwise.
+    fn text(&self, text: impl Into<SharedString>, rect: Rect, style: Type, angle: f32) -> impl IntoElement {
+        let text = text.into();
+        let mut font = self.font.clone();
+        font.weight = weight(style.weight);
+        let run = TextRun {
+            len: text.len(),
+            font,
+            color: style.color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let size = style.size;
+        canvas(
+            move |_, window, _| window.text_system().shape_line(text, size, &[run], None),
+            move |bounds, line, window, cx| {
+                let center = bounds.center();
+                let across = (angle / 90.0).round() as i32 % 2 != 0;
+                let along = if across { bounds.size.height } else { bounds.size.width };
+                let tall = size * 1.3;
+                let left = if style.start { along / 2. } else { line.width / 2. };
+                let origin = point(center.x - left, center.y - tall / 2.);
+                window.with_turned_text(radians(angle.to_radians()), center, |window| {
+                    let _ = line.paint(origin, tall, TextAlign::Left, None, window, cx);
+                });
+            },
+        )
+        .absolute()
+        .left(px(rect.x))
+        .top(px(rect.y))
+        .w(px(rect.w))
+        .h(px(rect.h))
+    }
+
+    /// Something to touch, `rect`, with what it shows in its middle.
+    fn button(&self, id: impl Into<gpui::ElementId>, rect: Rect) -> Stateful<gpui::Div> {
+        div()
             .id(id)
-            .flex_none()
-            .size(dp(diameter))
-            .rounded_full()
+            .absolute()
+            .left(px(rect.x))
+            .top(px(rect.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
             .flex()
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .active(move |control| control.bg(pressed))
+            .active(|button| button.opacity(0.7))
     }
 
-    fn top_bar(&self, top: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Over the picture: the flash, which a tap changes, and the timer while
+    /// it is on, which a tap turns off.
+    fn top_row(&self, place: &Place, now: Instant, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let look = &self.look;
-        let tint = |on: bool| solid(if on { look.accent } else { look.palette.foreground });
-        let pressed = solid(look.palette.control);
-        let button = |id: &'static str| {
-            div()
-                .id(id)
-                .h_full()
-                .min_w(dp(BAR))
-                .px(dp(10.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(dp(6.))
-                .rounded_full()
-                .cursor_pointer()
-                .active(move |button| button.bg(pressed))
+        let size = f32::from(dp(BAR));
+        let mut left = place.left + f32::from(dp(MARGIN - (BAR - ICON) / 2.));
+        let mut row = Vec::new();
+        let mut next = || {
+            let rect = Rect::new(left, place.top_row - size / 2.0, size, size);
+            left += size;
+            rect
         };
-        let flash = self.has_flash().then(|| {
-            let (glyph, on) = match self.flash_mode {
-                Flash::Off => (Icon::FlashOff, false),
-                Flash::Auto => (Icon::FlashAuto, true),
-                Flash::On => (Icon::FlashOn, true),
+        if self.has_flash() {
+            let (glyph, on, then) = match self.flash_mode {
+                Flash::Off => (Icon::FlashOff, false, Flash::Auto),
+                Flash::Auto => (Icon::FlashAuto, true, Flash::On),
+                Flash::On => (Icon::FlashOn, true, Flash::Off),
             };
-            button("flash")
-                .child(icon(glyph, dp(20.), tint(on)))
-                .on_click(cx.listener(|this, _, _, cx| this.turn_flash(cx)))
-        });
-        let timer_on = self.timer > 0;
-        let timer = button("timer")
-            .child(icon(Icon::Timer, dp(20.), tint(timer_on)))
-            .when(timer_on, |button| {
-                button
-                    .text_color(tint(true))
-                    .text_size(sp(14.))
-                    .font_weight(weight(FontWeight::SEMIBOLD))
-                    .child(fill("{seconds} s", &[("seconds", &self.timer.to_string())]))
-            })
-            .on_click(cx.listener(|this, _, _, cx| {
-                let at = TIMERS.iter().position(|&timer| timer == this.timer).unwrap_or(0);
-                this.timer = TIMERS[(at + 1) % TIMERS.len()];
-                cx.notify();
-            }));
-        let grid = button("grid")
-            .child(icon(Icon::Gridlines, dp(20.), tint(self.grid)))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.grid = !this.grid;
-                cx.notify();
-            }));
-        div()
-            .absolute()
-            .top(px(top))
-            .left_0()
-            .right_0()
-            .h(dp(BAR))
-            .flex()
-            .justify_center()
-            .child(
-                island(look)
-                    .h_full()
-                    .rounded_full()
-                    .p(dp(2.))
-                    .flex()
-                    .items_center()
-                    .gap(dp(2.))
-                    .children(flash)
-                    .child(timer)
-                    .child(grid),
-            )
+            let tint = solid(if on { look.accent } else { look.palette.foreground });
+            row.push(
+                self.button("flash", next())
+                    .child(self.glyph(glyph, ICON, tint, now))
+                    .on_click(cx.listener(move |this, _, _, cx| this.turn_flash(then, cx)))
+                    .into_any_element(),
+            );
+        }
+        if self.timer > 0 {
+            row.push(
+                self.button("timer", next())
+                    .child(self.glyph(Icon::Timer, ICON, solid(look.accent), now))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.timer = 0;
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        row
     }
 
-    fn preview(&self, bounds: (f32, f32, f32, f32), now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
-        let (left, top, width, height) = bounds;
+    fn preview(&self, bounds: Rect, window_height: f32, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
+        let Rect { x: left, y: top, w: width, h: height } = bounds;
         let look = &self.look;
-        // GPUI clips to rectangles: everything inside takes the radius too.
-        let radius = px(look.group_radius());
-        let layer = || div().absolute().inset_0().rounded(radius);
+        let layer = || div().absolute().inset_0();
         let mut area = div()
             .id("preview")
             .absolute()
@@ -788,10 +938,16 @@ impl Camera {
             .top(px(top))
             .w(px(width))
             .h(px(height))
-            .rounded(radius)
             .bg(solid(look.palette.canvas))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let at = event.position();
+                if this.panel {
+                    return this.show_panel(false, cx);
+                }
+                let slider = slider(bounds);
+                if this.adjusting && slider.has((f32::from(at.x), f32::from(at.y))) {
+                    return this.slide(slider, f32::from(at.x), cx);
+                }
                 let x = (f32::from(at.x) - left) / width;
                 let y = (f32::from(at.y) - top) / height;
                 this.focus_at(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), cx);
@@ -799,7 +955,7 @@ impl Camera {
         if let Some(image) = &self.preview
             && !matches!(self.state, State::Failed(_))
         {
-            area = area.child(img(image.clone()).size_full().rounded(radius).object_fit(ObjectFit::Cover));
+            area = area.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover));
             if matches!(self.state, State::Opening) {
                 area = area.child(
                     layer()
@@ -835,19 +991,12 @@ impl Camera {
                     .border(dp(1.5))
                     .border_color(color(0xffffff, alpha)),
             );
-            area = area.child(self.brightness(mark, (width, height), alpha));
+            area = area.child(self.brightness(mark, (width, height), alpha, now));
         }
         if let Some(end) = self.countdown {
             let left = end.saturating_duration_since(now).as_secs_f32().ceil().max(1.0);
-            area = area.child(
-                layer().flex().items_center().justify_center().child(
-                    div()
-                        .text_size(sp(120.))
-                        .font_weight(weight(FontWeight::LIGHT))
-                        .text_color(solid(0xffffff))
-                        .child(format!("{left}")),
-                ),
-            );
+            let style = Type { size: sp(120.), weight: FontWeight::LIGHT, color: solid(0xffffff), start: false };
+            area = area.child(self.text(format!("{left}"), Rect::new(0., 0., width, height), style, self.angle(now)));
         }
         let message = match &self.state {
             State::Failed(error) => Some(error.clone()),
@@ -868,48 +1017,110 @@ impl Camera {
             move |_, _, window, _| {
                 window.on_mouse_event(move |event: &TouchEvent, phase, _, cx| {
                     if phase == DispatchPhase::Bubble {
-                        let _ = this.update(cx, |this, cx| this.finger(event, bounds, cx));
+                        let _ = this.update(cx, |this, cx| this.finger(event, bounds, window_height, cx));
                     }
                 });
             },
         );
-        area.child(fingers.absolute().size_0()).child(self.lens_buttons(cx))
+        area.child(fingers.absolute().size_0())
+            .when(self.adjusting, |area| area.child(self.slider(bounds, now)))
+            .child(self.lens_buttons(now, cx))
     }
 
-    /// The brightness beside the mark, on whichever side has room: a line
-    /// with the sun at it, broken around it.
-    fn brightness(&self, mark: &Mark, (width, height): (f32, f32), alpha: f32) -> impl IntoElement {
+    /// The brightness beside the mark, on whichever side has room, as it is
+    /// seen: a line with the sun at it, broken around it.
+    fn brightness(&self, mark: &Mark, (width, height): (f32, f32), alpha: f32, now: Instant) -> impl IntoElement {
         let (line, sun, beside) = (f32::from(dp(BIAS_LINE)), f32::from(dp(SUN)), f32::from(dp(MARK / 2. + 22.)));
-        let across = mark.x * width + if mark.x * width + beside + sun < width { beside } else { -beside };
-        let top = (mark.y * height - line / 2.0).clamp(0.0, (height - line).max(0.0));
-        // From the top: the sun at its middle when nothing is changed.
+        // What is seen to the right of the mark, on the screen.
+        let (right_x, right_y) = match self.held {
+            90 => (0.0, -1.0),
+            180 => (-1.0, 0.0),
+            270 => (0.0, 1.0),
+            _ => (1.0, 0.0),
+        };
+        let (at_x, at_y) = (mark.x * width, mark.y * height);
+        let (to_x, to_y) = (at_x + right_x * (beside + sun), at_y + right_y * (beside + sun));
+        let fits = (0.0..=width).contains(&to_x) && (0.0..=height).contains(&to_y);
+        let away = if fits { beside } else { -beside };
+        let (box_w, box_h) = place::seen(self.held, sun, line);
+        let left = (at_x + right_x * away - box_w / 2.0).clamp(0.0, (width - box_w).max(0.0));
+        let top = (at_y + right_y * away - box_h / 2.0).clamp(0.0, (height - box_h).max(0.0));
+        // From its top: the sun at its middle when nothing is changed.
         let at = (line - sun) * (0.5 - self.bias / (2.0 * BIAS));
         let gap = f32::from(dp(3.));
+        let thick = f32::from(dp(1.5));
+        let place = |rect: Rect| {
+            let rect = place::upright(rect, self.held, box_w, box_h);
+            div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h))
+        };
         let part = |from: f32, to: f32| {
-            div()
-                .absolute()
-                .left(px(sun / 2.0 - f32::from(dp(0.75))))
-                .top(px(from))
-                .w(dp(1.5))
-                .h(px((to - from).max(0.0)))
+            place(Rect::new((sun - thick) / 2.0, from, thick, (to - from).max(0.0)))
                 .rounded_full()
                 .bg(color(0xffffff, alpha * 0.7))
         };
         div()
             .absolute()
-            .left(px(across - sun / 2.0))
+            .left(px(left))
             .top(px(top))
-            .w(px(sun))
-            .h(px(line))
+            .w(px(box_w))
+            .h(px(box_h))
             .child(part(0.0, at - gap))
             .child(part(at + sun + gap, line))
-            .child(div().absolute().top(px(at)).child(icon(Icon::Sun, dp(SUN), color(0xffffff, alpha))))
+            .child(place(Rect::new(0.0, at, sun, sun)).child(self.glyph(Icon::Sun, SUN, color(0xffffff, alpha), now)))
+    }
+
+    /// The brightness's slider, over the zooms.
+    fn slider(&self, preview: Rect, now: Instant) -> impl IntoElement {
+        let look = &self.look;
+        let rect = slider(preview);
+        let start = f32::from(dp(ADJUST_START));
+        let track = rect.w - start - f32::from(dp(ADJUST_END));
+        let at = start + track * (0.5 + self.bias / (2.0 * BIAS));
+        let (middle, thick, knob) = (rect.h / 2.0, f32::from(dp(4.)), f32::from(dp(20.)));
+        let bar = |from: f32, to: f32, fill: Hsla| {
+            div()
+                .absolute()
+                .left(px(from))
+                .top(px(middle - thick / 2.0))
+                .w(px(to - from))
+                .h(px(thick))
+                .rounded_full()
+                .bg(fill)
+        };
+        let center = start + track / 2.0;
+        div()
+            .absolute()
+            .left(px(rect.x - preview.x))
+            .top(px(rect.y - preview.y))
+            .w(px(rect.w))
+            .h(px(rect.h))
+            .rounded_full()
+            .bg(color(look.palette.glass, 0.5))
+            .child(
+                div()
+                    .absolute()
+                    .left(px((start - f32::from(dp(20.))) / 2.0))
+                    .top(px(middle - f32::from(dp(10.))))
+                    .child(self.glyph(Icon::Sun, 20., solid(look.palette.foreground), now)),
+            )
+            .child(bar(start, start + track, color(0xffffff, 0.3)))
+            .child(bar(center.min(at), center.max(at), solid(look.accent)))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(at - knob / 2.0))
+                    .top(px(middle - knob / 2.0))
+                    .size(px(knob))
+                    .rounded_full()
+                    .bg(solid(look.accent)),
+            )
     }
 
     /// The lenses on the preview, on glass over the picture: .6, 1 and 2
     /// with an ultrawide.
-    fn lens_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn lens_buttons(&self, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let look = &self.look;
+        let angle = self.angle(now);
         let zooms = self.buttons();
         // The last one the zoom has reached shows it.
         let reached = zooms.iter().rposition(|&zoom| zoom <= self.zoom * 1.001).unwrap_or(0);
@@ -917,19 +1128,22 @@ impl Camera {
             let chosen = index == reached;
             div()
                 .id(("lens", index))
-                .h(dp(ZOOM))
-                .min_w(dp(ZOOM))
-                .px(dp(6.))
+                .relative()
+                .size(dp(ZOOM))
                 .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
                 .cursor_pointer()
-                .when(chosen, |button| button.bg(color(look.palette.glass, ZOOM_TINT)))
-                .text_size(sp(if chosen { 13. } else { 12. }))
-                .font_weight(weight(FontWeight::SEMIBOLD))
-                .text_color(solid(if chosen { look.accent } else { look.palette.foreground }))
-                .child(zoom::label(if chosen { self.zoom } else { zoom }, chosen))
+                .when(chosen, |button| button.bg(solid(look.accent)))
+                .child(self.text(
+                    zoom::label(if chosen { self.zoom } else { zoom }, chosen),
+                    Rect::new(0., 0., f32::from(dp(ZOOM)), f32::from(dp(ZOOM))),
+                    Type {
+                        size: sp(if chosen { 14. } else { 13. }),
+                        weight: FontWeight::SEMIBOLD,
+                        color: solid(if chosen { look.on_accent } else { look.palette.foreground }),
+                        start: false,
+                    },
+                    angle,
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.zoom_to(zoom, false, cx);
@@ -939,13 +1153,13 @@ impl Camera {
             .absolute()
             .left_0()
             .right_0()
-            .bottom(dp(12.))
+            .bottom(dp(ZOOM_AWAY))
             .flex()
             .justify_center()
             .child(
                 div()
                     .occlude()
-                    .p(dp(3.))
+                    .p(dp(1.))
                     .gap(dp(4.))
                     .flex()
                     .rounded_full()
@@ -955,26 +1169,21 @@ impl Camera {
             )
     }
 
-    /// The last photo, the shutter and the switch, centred in the room
-    /// between the preview and the gesture zone.
-    fn controls(&self, room: (f32, f32), now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The last photo, the shutter and the switch.
+    fn controls(&self, place: &Place, now: Instant, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let look = &self.look;
         let foreground = look.palette.foreground;
         let ready = matches!(self.state, State::Live) && !self.capturing;
-        let newest = self.thumbnail.as_ref().filter(|_| self.last.is_some()).map(|(_, image)| image.clone());
+        let middle = place.left + place.width / 2.0;
+        let side = f32::from(dp(SIDE));
+        let away = f32::from(dp(SIDE_AWAY)).min(place.width / 2.0 - side / 2.0 - f32::from(dp(8.)));
+        let newest = self.thumbnail.as_ref().filter(|_| self.last.is_some()).map(|(_, image)| image);
+        let newest = newest.map(|image| self.turned.as_ref().map_or(image, |(_, turned)| turned).clone());
         let last = newest.map(|thumbnail| {
             let grow = self.arrival.map_or(1.0, |arrival| decelerate(arrival.progress(now)));
             let size = SIDE * (ARRIVAL_FROM + (1.0 - ARRIVAL_FROM) * grow);
             let radius = dp(SIDE_RADIUS * size / SIDE);
-            div()
-                .id("last")
-                .flex_none()
-                .size(dp(SIDE))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .active(|last| last.opacity(0.7))
+            self.button("last", Rect::around(middle - away, place.shutter, side, side))
                 .child(
                     div()
                         .relative()
@@ -985,7 +1194,7 @@ impl Camera {
                 .on_click(cx.listener(|this, _, _, cx| this.open_last(cx)))
         });
         let disc = if self.countdown.is_some() {
-            div().size(dp(STOP)).rounded(dp(6.)).bg(solid(foreground))
+            div().size(dp(STOP)).rounded(dp(6.)).bg(solid(RING))
         } else {
             let release = if self.capturing { RELEASE_BUSY } else { RELEASE };
             div()
@@ -993,43 +1202,210 @@ impl Camera {
                 .rounded_full()
                 .bg(color(foreground, if ready { 1.0 } else { 0.4 }))
         };
-        let shutter = div()
-            .id("shutter")
+        let counting = self.countdown.is_some();
+        let shutter = f32::from(dp(SHUTTER));
+        let shutter = self
+            .button("shutter", Rect::around(middle, place.shutter, shutter, shutter))
             .group("shutter")
-            .flex_none()
-            .size(dp(SHUTTER))
             .rounded_full()
-            .border(dp(RING))
-            .border_color(solid(foreground))
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .child(div().id("release").child(disc).when(ready && self.countdown.is_none(), |disc| {
+            .bg(solid(if counting { foreground } else { RING }))
+            .child(div().id("release").child(disc).when(ready && !counting, |disc| {
                 disc.group_active("shutter", |disc| disc.size(dp(RELEASE_PRESSED)))
             }))
             .on_click(cx.listener(|this, _, _, cx| this.release(cx)));
         let turn = self.turn.map_or(0.0, |turn| decelerate(turn.progress(now)));
+        let angle = self.angle(now).to_radians() + std::f32::consts::PI * turn;
         let flip = self
-            .round("flip", SIDE)
-            .child(
-                icon(Icon::Flip, dp(ICON), solid(foreground))
-                    .with_transformation(Transformation::rotate(radians(std::f32::consts::PI * turn))),
-            )
+            .button("flip", Rect::around(middle + away, place.shutter, side, side))
+            .rounded(dp(SIDE_RADIUS))
+            .bg(solid(RING))
+            .child(icon(Icon::Flip, dp(ICON), solid(foreground)).with_transformation(Transformation::rotate(radians(angle))))
             .on_click(cx.listener(|this, _, _, cx| this.switch(cx)));
-        let (top, bottom) = room;
-        let side = |child: Option<Stateful<gpui::Div>>| div().flex_1().flex().justify_center().children(child);
-        div()
+        let mut controls: Vec<_> = last.map(IntoElement::into_any_element).into_iter().collect();
+        controls.extend([shutter.into_any_element(), flip.into_any_element()]);
+        controls
+    }
+
+    /// The row at the bottom: the settings, photo or video, the brightness.
+    fn bottom_row(&self, place: &Place, now: Instant, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let look = &self.look;
+        let size = f32::from(dp(place::ROW));
+        let margin = f32::from(dp(MARGIN)) + size / 2.0;
+        let (left, right) = (place.left + margin, place.left + place.width - margin);
+        let foreground = solid(look.palette.foreground);
+        let round = |id, x, chosen: bool| {
+            self.button(id, Rect::around(x, place.bottom_row, size, size))
+                .rounded_full()
+                .bg(solid(if chosen { look.accent } else { RING }))
+        };
+        let settings = round("settings", left, false)
+            .child(self.glyph(Icon::Settings, ICON, foreground, now))
+            .on_click(cx.listener(|this, _, _, cx| this.show_panel(true, cx)));
+        let tint = if self.adjusting { solid(look.on_accent) } else if self.bias != 0.0 { solid(look.accent) } else { foreground };
+        let brightness = round("brightness", right, self.adjusting)
+            .child(self.glyph(Icon::Sun, ICON, tint, now))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.adjusting = !this.adjusting;
+                this.mark = None;
+                cx.notify();
+            }));
+        let middle = place.left + place.width / 2.0;
+        let pill = Rect::around(middle, place.bottom_row, 2.0 * size - f32::from(dp(4.)), size);
+        let inner = size - f32::from(dp(4.));
+        let half = pill.w / 2.0 - f32::from(dp(2.));
+        let modes = div()
             .absolute()
-            .left(px(INSET))
-            .right(px(INSET))
-            .top(px(top))
-            .h(px(bottom - top))
-            .flex()
-            .items_center()
-            .child(side(last))
-            .child(shutter)
-            .child(side(Some(flip)))
+            .left(px(pill.x))
+            .top(px(pill.y))
+            .w(px(pill.w))
+            .h(px(pill.h))
+            .rounded_full()
+            .bg(solid(RING))
+            .child(
+                div()
+                    .absolute()
+                    .left(dp(2.))
+                    .top(dp(2.))
+                    .size(px(inner))
+                    .rounded_full()
+                    .bg(solid(look.accent))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(self.glyph(Icon::Camera, 22., solid(look.on_accent), now)),
+            )
+            .child(
+                self.button("video", Rect::new(pill.w / 2.0, 0.0, half, size))
+                    .child(self.glyph(Icon::Video, 22., color(look.palette.foreground, 0.38), now))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.note(tr("Camera can't record videos yet"));
+                        cx.notify();
+                    })),
+            );
+        vec![settings.into_any_element(), modes.into_any_element(), brightness.into_any_element()]
+    }
+
+    /// The settings, up from the bottom of the screen, reading as the phone is
+    /// held.
+    fn panel(&self, place: &Place, height: f32, now: Instant, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let moved = self.panel_moves.map_or(1.0, |moves| decelerate(moves.progress(now)));
+        let out = if self.panel { moved } else { 1.0 - moved };
+        if out <= 0.0 {
+            return None;
+        }
+        let look = &self.look;
+        let one = f32::from(dp(1.));
+        let (width, inner) = (place.width, PANEL * one);
+        let angle = -(self.held as f32);
+        let (wide, _) = place::seen(self.held, width, inner);
+        let at = |rect: Rect| place::upright(rect, self.held, width, inner);
+        let style = |size: f32, weight: FontWeight, color: u32| Type { size: sp(size), weight, color: solid(color), start: true };
+        let inset = PANEL_INSET * one;
+        let mut sheet = div()
+            .id("panel")
+            .occlude()
+            .absolute()
+            .left(px(place.left))
+            .top(px(height - panel_height() * out))
+            .w(px(width))
+            .h(px(panel_height()))
+            .rounded_t(dp(28.))
+            .bg(solid(look.sheet))
+            .child(
+                div()
+                    .absolute()
+                    .top(dp(10.))
+                    .left(px(width / 2.0 - 16. * one))
+                    .w(dp(32.))
+                    .h(dp(4.))
+                    .rounded_full()
+                    .bg(solid(look.palette.outline)),
+            )
+            .child(self.text(
+                tr("Photo settings"),
+                at(Rect::new(inset, PANEL_TITLE * one, wide - 2.0 * inset, 28. * one)),
+                style(20., FontWeight::MEDIUM, look.palette.foreground),
+                angle,
+            ));
+        let flash = |flash| {
+            Box::new(move |this: &mut Self, cx: &mut Context<Self>| this.turn_flash(flash, cx)) as Choose
+        };
+        let mut rows: Vec<(&'static str, String, Vec<(Face, bool, Choose)>)> = Vec::new();
+        if self.has_flash() {
+            let modes = [(Flash::Off, Icon::FlashOff), (Flash::Auto, Icon::FlashAuto), (Flash::On, Icon::FlashOn)];
+            let value = match self.flash_mode {
+                Flash::Off => tr("Off"),
+                Flash::Auto => tr("Auto"),
+                Flash::On => tr("On"),
+            };
+            rows.push((
+                "Flash",
+                value.to_string(),
+                modes.map(|(mode, glyph)| (Face::Icon(glyph), mode == self.flash_mode, flash(mode))).into(),
+            ));
+        }
+        let seconds = |timer: u32| larks_look::words::fill("{seconds} s", &[("seconds", &timer.to_string())]);
+        rows.push((
+            "Timer",
+            if self.timer == 0 { tr("Off").to_string() } else { seconds(self.timer) },
+            TIMERS
+                .map(|timer| {
+                    let face = if timer == 0 { Face::Icon(Icon::Block) } else { Face::Text(timer.to_string()) };
+                    let choose: Choose = Box::new(move |this, _| this.timer = timer);
+                    (face, timer == self.timer, choose)
+                })
+                .into(),
+        ));
+        rows.push((
+            "Grid",
+            if self.grid { tr("On") } else { tr("Off") }.to_string(),
+            [(false, Icon::Block), (true, Icon::Gridlines)]
+                .map(|(grid, glyph)| {
+                    let choose: Choose = Box::new(move |this, _| this.grid = grid);
+                    (Face::Icon(glyph), grid == self.grid, choose)
+                })
+                .into(),
+        ));
+        for (row, (name, value, choices)) in rows.into_iter().enumerate() {
+            let top = (PANEL_ROWS + PANEL_ROW * row as f32) * one;
+            let first = wide - inset - (CHOICE + CHOICE_PITCH * (choices.len() - 1) as f32) * one;
+            let room = first - inset - 8. * one;
+            sheet = sheet
+                .child(self.text(
+                    tr(name),
+                    at(Rect::new(inset, top, room, 22. * one)),
+                    style(14., FontWeight::NORMAL, look.palette.foreground),
+                    angle,
+                ))
+                .child(self.text(
+                    value,
+                    at(Rect::new(inset, top + 22. * one, room, 24. * one)),
+                    style(16., FontWeight::MEDIUM, look.accent),
+                    angle,
+                ));
+            for (index, (face, chosen, choose)) in choices.into_iter().enumerate() {
+                let size = CHOICE * one;
+                let rect = at(Rect::new(first + CHOICE_PITCH * one * index as f32, top, size, size));
+                let tint = if chosen { look.on_accent } else { look.palette.foreground };
+                let choice = self
+                    .button((name, index), rect)
+                    .rounded(dp(if chosen { CHOICE / 2. } else { 12. }))
+                    .bg(solid(if chosen { look.accent } else { look.key }))
+                    .child(match face {
+                        Face::Icon(glyph) => self.glyph(glyph, 22., solid(tint), now).into_any_element(),
+                        Face::Text(text) => {
+                            let style = Type { size: sp(16.), weight: FontWeight::SEMIBOLD, color: solid(tint), start: false };
+                            self.text(text, Rect::new(0., 0., size, size), style, angle).into_any_element()
+                        }
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        choose(this, cx);
+                        cx.notify();
+                    }));
+                sheet = sheet.child(choice);
+            }
+        }
+        Some(sheet)
     }
 
     /// A turning arc over the last photo while photos are developed.
@@ -1049,39 +1425,50 @@ impl Camera {
             )
     }
 
-    /// A chip a gutter under the preview while photos are developing.
-    fn developing(&self, top: f32) -> Option<impl IntoElement> {
-        let text: SharedString = match () {
-            _ if self.developing > 1 => fill("Developing {count} photos", &[("count", &self.developing.to_string())]).into(),
-            _ if self.developing > 0 => tr("Developing").into(),
-            _ => return None,
-        };
-        Some(
-            div()
-                .absolute()
-                .top(px(top + INSET))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(chip(&self.look).bg(solid(self.look.palette.raised)).child(text)),
-        )
-    }
-
     fn camera_screen(&self, window: &Window, now: Instant, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
         let height = f32::from(size.height);
-        let bounds = self.preview_bounds(f32::from(size.width), height);
-        let below = bounds.1 + bounds.3;
-        let bar_top = ((bounds.1 - f32::from(dp(BAR))) / 2.0).max(INSET);
+        let place = place::place(f32::from(size.width), height, self.aspect, f32::from(dp(1.)), GESTURE_INSET);
         div()
             .size_full()
             .relative()
-            .child(self.top_bar(bar_top, cx))
-            .child(self.preview(bounds, now, cx))
-            .children(self.developing(below))
-            .child(self.controls((below, height - GESTURE_INSET), now, cx))
+            .child(self.preview(place.preview, height, now, cx))
+            .children(self.top_row(&place, now, cx))
+            .children(self.controls(&place, now, cx))
+            .children(self.bottom_row(&place, now, cx))
+            .children(self.panel(&place, height, now, cx))
     }
+}
+
+/// How a line of text looks.
+struct Type {
+    size: gpui::Pixels,
+    weight: FontWeight,
+    color: Hsla,
+    /// From the start of its room, rather than in the middle.
+    start: bool,
+}
+
+/// What a choice in the settings shows, and what it does.
+enum Face {
+    Icon(Icon),
+    Text(String),
+}
+
+type Choose = Box<dyn Fn(&mut Camera, &mut Context<Camera>)>;
+
+/// The settings' height with the shell's gesture zone under them.
+fn panel_height() -> f32 {
+    f32::from(dp(PANEL)) + GESTURE_INSET
+}
+
+/// Where the brightness's slider is on the picture at `preview`: over the
+/// zooms.
+fn slider(preview: Rect) -> Rect {
+    let width = f32::from(dp(ADJUST)).min(preview.w - f32::from(dp(24.)));
+    let height = f32::from(dp(BAR));
+    let bottom = preview.bottom() - f32::from(dp(ZOOM_AWAY + ZOOM + 2. + 10.));
+    Rect::new(preview.x + (preview.w - width) / 2.0, bottom - height, width, height)
 }
 
 fn apart(a: &Finger, b: &Finger) -> f32 {
@@ -1100,6 +1487,7 @@ impl Render for Camera {
         if self.animating(now) {
             window.request_animation_frame();
         }
+        self.turn_thumbnail(window);
         let screen = self.camera_screen(window, now, cx).into_any_element();
         div()
             .size_full()

@@ -236,6 +236,7 @@ pub enum Icon {
     FlashOff,
     FlashAuto,
     Sun,
+    Video,
 }
 
 const ALL: &[Icon] = & [
@@ -463,6 +464,7 @@ const ALL: &[Icon] = & [
     Icon::FlashOff,
     Icon::FlashAuto,
     Icon::Sun,
+    Icon::Video,
 ];
 
 impl Icon {
@@ -692,6 +694,7 @@ impl Icon {
             Icon::FlashOff => "flash-off",
             Icon::FlashAuto => "flash-auto",
             Icon::Sun => "sun",
+            Icon::Video => "video",
         }
     }
 
@@ -719,6 +722,7 @@ impl Icon {
             Icon::FlashOff => include_str!("../icons/flash-off.svg"),
             Icon::FlashAuto => include_str!("../icons/flash-auto.svg"),
             Icon::Sun => include_str!("../icons/sun.svg"),
+            Icon::Video => include_str!("../icons/video.svg"),
             Icon::AccessAudio => include_str!("../icons/a11y-audio.svg"),
             Icon::AccessCaption => include_str!("../icons/a11y-caption.svg"),
             Icon::AccessCaptioning => include_str!("../icons/a11y-captioning.svg"),

@@ -75,6 +75,8 @@ pub enum Command {
     Bias(f32),
     /// When photos are taken with the light on.
     Flash(Flash),
+    /// The phone is held this many degrees clockwise from upright.
+    Turn(u32),
 }
 
 pub enum Event {
@@ -147,6 +149,7 @@ struct Engine {
     zoom: f32,
     bias: f32,
     flash: Flash,
+    turn: u32,
     shown: bool,
     /// The camera asked for and not failed since.
     open: Option<String>,
@@ -167,6 +170,7 @@ pub fn run(inbox: Inbox, events: async_channel::Sender<Event>) {
         zoom: 1.0,
         bias: 0.0,
         flash: Flash::Off,
+        turn: 0,
         shown: true,
         open: None,
         stalled: false,
@@ -218,7 +222,12 @@ impl Engine {
                 Ok((session, cameras)) => {
                     let _ = self.events.send_blocking(Event::Cameras(cameras.clone()));
                     self.cameras = cameras;
-                    for request in [Request::Zoom(self.zoom), Request::Bias(self.bias), Request::Flash(self.flash)] {
+                    for request in [
+                        Request::Zoom(self.zoom),
+                        Request::Bias(self.bias),
+                        Request::Flash(self.flash),
+                        Request::Turn(self.turn),
+                    ] {
                         let _ = session.send(&request, &[]);
                     }
                     self.session = Some(session);
@@ -279,6 +288,10 @@ impl Engine {
             Command::Flash(flash) => {
                 self.flash = flash;
                 self.send(&Request::Flash(flash), &[]);
+            }
+            Command::Turn(degrees) => {
+                self.turn = degrees;
+                self.send(&Request::Turn(degrees), &[]);
             }
             Command::Focus(x, y) => {
                 self.send(&Request::Focus(x, y), &[]);

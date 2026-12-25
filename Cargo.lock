@@ -712,12 +712,14 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "braun",
+ "futures-lite",
  "gpui",
  "gpui_platform",
  "image",
  "larks-look",
  "larks-look-gpui",
  "libc",
+ "zbus 5.19.0",
 ]
 
 [[package]]

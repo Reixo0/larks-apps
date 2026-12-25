@@ -4,8 +4,14 @@
 pub static CHINESE: &[(&str, &str)] = &[
     // Taking photos.
     ("{seconds} s", "{seconds} 秒"),
-    ("Developing", "正在处理"),
-    ("Developing {count} photos", "正在处理 {count} 张照片"),
+    ("Photo settings", "照片设置"),
+    ("Flash", "闪光灯"),
+    ("Timer", "定时器"),
+    ("Grid", "网格"),
+    ("Off", "关闭"),
+    ("Auto", "自动"),
+    ("On", "开启"),
+    ("Camera can't record videos yet", "相机暂时无法录制视频"),
 ];
 
 #[cfg(test)]
