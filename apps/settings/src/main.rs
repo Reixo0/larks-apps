@@ -9,6 +9,7 @@ mod diagnostics;
 mod larksdroid;
 mod fingerprint;
 mod firefox;
+mod games;
 mod haptics;
 mod instance;
 mod keyboard;

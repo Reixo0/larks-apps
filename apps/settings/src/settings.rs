@@ -78,6 +78,7 @@ use crate::bluetooth;
 use crate::catalog::{self, Content, Item, Page};
 use crate::clock;
 use crate::fingerprint;
+use crate::games::Games;
 use crate::larks;
 use crate::mobile;
 use crate::recents;
@@ -162,6 +163,8 @@ enum Screen {
     VirtualDualSense,
     /// Button remapper, from Game Mode.
     ButtonRemapper,
+    /// Which apps are games.
+    Games,
     /// One keyboard language that is added, from the Languages page.
     KeyboardLanguage {
         id: SharedString,
@@ -191,6 +194,7 @@ impl PartialEq for Screen {
             | (Screen::LightEffects, Screen::LightEffects)
             | (Screen::VirtualDualSense, Screen::VirtualDualSense)
             | (Screen::ButtonRemapper, Screen::ButtonRemapper)
+            | (Screen::Games, Screen::Games)
             | (Screen::AddKeyboard, Screen::AddKeyboard) => true,
             (Screen::AppStorage { id: a }, Screen::AppStorage { id: b })
             | (Screen::AppNotifications { key: a }, Screen::AppNotifications { key: b })
@@ -239,6 +243,7 @@ impl Screen {
             Screen::LightEffects => "light-effects",
             Screen::VirtualDualSense => "virtual-dualsense",
             Screen::ButtonRemapper => "button-remapper",
+            Screen::Games => "games",
             Screen::KeyboardLanguage { .. } => "keyboard-language",
             Screen::AddKeyboard => "add-keyboard",
             Screen::AddLanguage { .. } => "add-language",
@@ -1479,7 +1484,9 @@ impl Settings {
                 self.app_filter = posts::Filter::default();
             }
         }
-        if (self.screen.is_page("display.fullscreen") || self.screen.is_page("notifications.apps"))
+        if (self.screen.is_page("display.fullscreen")
+            || self.screen.is_page("notifications.apps")
+            || matches!(self.screen, Screen::Games))
             && !self.arrival.back
         {
             self.app_search.update(cx, |search, cx| search.clear(cx));
@@ -1504,7 +1511,11 @@ impl Settings {
             || self.screen.is_page("slider")
             || self.screen.is_page("display.size")
             || self.screen.is_page("notifications.history")
+            || matches!(self.screen, Screen::Games)
         {
+            if matches!(self.screen, Screen::Games) {
+                self.gaming.games = Games::read();
+            }
             self.read_apps(cx);
         }
         if self.screen.is_page("notifications.history") {
@@ -1714,7 +1725,7 @@ impl Settings {
             Screen::Fingers => catalog::page("security").map_or(Screen::Home, Screen::Page),
             Screen::Zones => catalog::page("time").map_or(Screen::Home, Screen::Page),
             Screen::LightEffects => catalog::page("lights").map_or(Screen::Home, Screen::Page),
-            Screen::VirtualDualSense | Screen::ButtonRemapper => {
+            Screen::VirtualDualSense | Screen::ButtonRemapper | Screen::Games => {
                 catalog::page("gamemode").map_or(Screen::Home, Screen::Page)
             }
             Screen::KeyboardLanguage { .. } | Screen::AddKeyboard => languages::languages_screen(),
@@ -2005,6 +2016,7 @@ impl Settings {
             Screen::LightEffects => self.light_effects_screen(layer, cx),
             Screen::VirtualDualSense => self.virtual_dualsense_screen(layer, cx),
             Screen::ButtonRemapper => self.button_remapper_screen(layer, cx),
+            Screen::Games => self.games_screen(layer, cx),
             Screen::KeyboardLanguage { id } => self.keyboard_language_screen(id, layer, cx),
             Screen::AddKeyboard => self.add_keyboard_screen(layer, cx),
             Screen::AddLanguage { id } => self.add_language_screen(id),
@@ -2158,6 +2170,7 @@ impl Settings {
             Screen::LightEffects => "Light effect settings".into(),
             Screen::VirtualDualSense => "Virtual DualSense".into(),
             Screen::ButtonRemapper => "Button remapper".into(),
+            Screen::Games => "Games".into(),
             Screen::Network { .. } => "Network details".into(),
             Screen::NetworkPrivacy { .. } => "Privacy".into(),
             Screen::ShareNetwork { .. } => "Share Wi‑Fi".into(),

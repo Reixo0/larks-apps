@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use super::page::FAINT;
 use super::parts::ICON;
 use super::{Layer, Screen, Settings};
+use crate::games::{self, Games};
 
 const TRIGGER_ROLES: &[&str] = &["Separate", "DualSense", "Touch map"];
 const TRIGGER_ROLE_WORDS: [&str; 3] = ["separate", "dualsense", "touch"];
@@ -155,6 +156,9 @@ pub(super) struct State {
     pub(super) gpu_max_idx: usize,
     pub(super) fan_mode: usize,
     pub(super) pump_mode: usize,
+
+    /// Read as its page opens.
+    pub(super) games: Games,
 }
 
 fn file() -> PathBuf {
@@ -681,6 +685,7 @@ impl State {
                 .iter()
                 .position(|w| prof["pump"].as_str() == Some(*w))
                 .unwrap_or(0),
+            games: Games::default(),
         };
         state.refresh_controllers();
         state
@@ -846,8 +851,24 @@ impl Settings {
         let live = layer.live();
         let mut parts = Vec::new();
 
+        // --- Games ---
+        parts.push(self.first_title("Games"));
+        let games = self.row(
+            "gaming.games",
+            Some(Icon::Apps),
+            "Games",
+            Some("Apps that get the game menu".into()),
+            (true, true),
+        );
+        parts.push(self.cards().child(self.live(
+            games,
+            live,
+            cx,
+            |this, window, cx| this.open(Screen::Games, window, cx),
+        )));
+
         // --- Controllers ---
-        parts.push(self.first_title("Controllers"));
+        parts.push(self.chip_row("Controllers"));
         let vds_summary: SharedString = if state.emulator_enabled {
             let count = state
                 .controllers
@@ -1030,6 +1051,41 @@ impl Settings {
             ));
         parts.push(perf_island);
 
+        parts
+    }
+
+    /// **Games** sub-screen: every app with a switch, the games first.
+    pub(super) fn games_screen(&self, layer: Layer, cx: &mut Context<Self>) -> Vec<Div> {
+        let mut parts = vec![div().w_full().flex().pb(dp(8.)).child(self.field(
+            icon(Icon::Search, dp(22.), solid(self.look.palette.secondary)),
+            &self.app_search,
+        ))];
+        let wanted = self.app_search.read(cx).text().trim().to_lowercase();
+        let games = &self.gaming.games;
+        // One row for a package, whose activities may each have an icon.
+        let mut seen = BTreeSet::new();
+        let mut apps: Vec<_> = self
+            .installed
+            .apps
+            .iter()
+            .filter(|app| app.name.to_lowercase().contains(&wanted))
+            .filter_map(|app| games::id(app).map(|id| (app, id, games.has(app))))
+            .filter(|(_, id, _)| seen.insert(id.clone()))
+            .collect();
+        if apps.is_empty() {
+            return parts;
+        }
+        // A switch must not move its row away, so by what the entries say.
+        apps.sort_by_key(|(app, ..)| !(app.game || app.steam.is_some()));
+        parts.push(self.rows_island(apps.into_iter(), |(app, id, game), ends| {
+            let row = self.app_row(app, ends).child(self.toggle(game));
+            self.live(row, layer.live(), cx, move |this, _, cx| {
+                if let Err(error) = this.gaming.games.set(&id, !game) {
+                    eprintln!("games: saving failed: {error}");
+                }
+                cx.notify();
+            })
+        }));
         parts
     }
 
