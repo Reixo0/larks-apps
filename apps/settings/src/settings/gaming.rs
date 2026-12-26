@@ -1069,7 +1069,7 @@ impl Settings {
             .apps
             .iter()
             .filter(|app| app.name.to_lowercase().contains(&wanted))
-            .filter_map(|app| games::id(app).map(|id| (app, id, games.has(app))))
+            .map(|app| (app, games::id(app), games.has(app)))
             .filter(|(_, id, _)| seen.insert(id.clone()))
             .collect();
         if apps.is_empty() {

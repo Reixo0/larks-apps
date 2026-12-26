@@ -14,16 +14,16 @@ fn file() -> PathBuf {
     Path::new(&home).join(".config/larks/games.json")
 }
 
-/// The id Larks knows `app`'s window by; none for Steam, which is no game.
-pub fn id(app: &App) -> Option<String> {
+/// The id Larks knows `app`'s window by.
+pub fn id(app: &App) -> String {
     if let Some(android) = &app.android {
-        return Some(android.package.clone());
+        return android.package.clone();
     }
     if let Some(steam) = app.steam.as_ref().filter(|number| !number.is_empty()) {
-        return Some(format!("steam_app_{steam}"));
+        return format!("steam_app_{steam}");
     }
     let id = app.id.strip_suffix(".desktop").unwrap_or(&app.id);
-    (!id.eq_ignore_ascii_case("steam")).then(|| id.to_owned())
+    id.to_owned()
 }
 
 /// What the owner chose, by id.
@@ -36,12 +36,10 @@ impl Games {
     }
 
     pub fn has(&self, app: &App) -> bool {
-        id(app).is_some_and(|id| {
-            self.0
-                .get(&id)
-                .and_then(Value::as_bool)
-                .unwrap_or(app.game || app.steam.is_some())
-        })
+        self.0
+            .get(&id(app))
+            .and_then(Value::as_bool)
+            .unwrap_or(app.game || app.steam.is_some())
     }
 
     pub fn set(&mut self, id: &str, game: bool) -> io::Result<()> {
@@ -107,17 +105,17 @@ mod tests {
 
     #[test]
     fn ids_are_those_of_the_windows() {
-        assert_eq!(id(&app("dolphin-emu.desktop", true)).as_deref(), Some("dolphin-emu"));
-        assert_eq!(id(&app("steam.desktop", true)), None);
+        assert_eq!(id(&app("dolphin-emu.desktop", true)), "dolphin-emu");
+        assert_eq!(id(&app("steam.desktop", true)), "steam");
         let mut steam = app("Deadlock.desktop", true);
         steam.steam = Some("1422450".into());
-        assert_eq!(id(&steam).as_deref(), Some("steam_app_1422450"));
+        assert_eq!(id(&steam), "steam_app_1422450");
         let mut android = app("larksdroid-0-brawl.desktop", false);
         android.android = Some(Android {
             package: "com.example.brawl".into(),
             component: None,
         });
-        assert_eq!(id(&android).as_deref(), Some("com.example.brawl"));
+        assert_eq!(id(&android), "com.example.brawl");
     }
 
     #[test]
